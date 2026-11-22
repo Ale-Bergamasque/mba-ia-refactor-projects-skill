@@ -1,566 +1,236 @@
 # Relatório de Auditoria Arquitetural — code-smells-project
 
-## A. Identificação do projeto
+## 1. Identificação e escopo
 
-| Campo | Informação |
+| Campo | Resultado |
 | --- | --- |
-| Projeto | code-smells-project |
-| Linguagem | Python 3.x; a versão exata não está declarada |
-| Framework | Flask 3.1.1 |
-| Banco de dados | SQLite, acessado por `database.py` |
-| Arquitetura atual | Monolítica parcialmente modularizada, sem separação efetiva entre Controller, Service e Repository |
-| Arquitetura desejada | MVC adaptado à API Flask |
-| Escopo analisado | `app.py`, `controllers.py`, `models.py`, `database.py`, `README.md` e `requirements.txt` |
-| Data da auditoria | 2026-11-05 |
+| Projeto | `code-smells-project` |
+| Stack | Python; Flask `3.1.1` declarado em `requirements.txt` |
+| Banco/ORM | SQLite via módulo `sqlite3`; sem ORM (`database.py`, `models.py`) |
+| Domínio | API de e-commerce: produtos, usuários, pedidos, login e relatório de vendas |
+| Arquitetura atual | Monólito Flask parcialmente modularizado: `app.py` registra rotas, `controllers.py` mistura HTTP/validação/notificações, `models.py` mistura SQL, domínio e serialização, e `database.py` mantém estado global |
+| Arquivos-fonte analisados | 4 arquivos de código da aplicação (`app.py`, `controllers.py`, `models.py`, `database.py`); `README.md` e `requirements.txt` foram lidos como suporte |
+| Arquivos/áreas excluídos | Dependências instaladas, banco gerado, caches e projetos irmãos |
+| Data da auditoria | 2026-11-22 |
 
-### Resumo da arquitetura atual
+**Limites da análise:** não há testes automatizados, configuração de execução separada ou evidência de execução nesta fase. A versão do Python e o estado das dependências instaladas não foram confirmados. A análise é estática; exploração em runtime não foi executada.
 
-`app.py` cria a aplicação, configura o ambiente e registra rotas. `controllers.py` mistura HTTP, validação, regras de negócio, notificações e acesso indireto a dados. `models.py` concentra SQL, persistência, serialização e fluxos de pedidos e relatórios. `database.py` mantém uma conexão global, cria o schema e insere dados iniciais. Não foram encontrados Services, Repositories, autenticação/autorização ou tratamento de erros centralizado.
-
-### Limitações da análise
-
-Não foram encontrados testes automatizados, configuração de runtime ou documentação de ambiente além do README. A confirmação de obsolescência de dependências exigiria consulta ao ambiente instalado e fontes oficiais; por isso nenhuma dependência foi classificada como obsoleta confirmada. Nenhum teste foi executado nesta fase.
-
-## B. Resumo executivo
-
-A aplicação contém riscos críticos: segredo no código, senhas em texto puro e expostas, SQL construído por concatenação, execução arbitrária de SQL e rotas administrativas sem autenticação/autorização demonstrada. Esses problemas permitem leitura, alteração ou exclusão de dados fora das regras da aplicação.
-
-Há também concentração de responsabilidades em `controllers.py` e `models.py`, estado global de banco, consultas N+1, tratamento genérico de exceções e configuração de debug inadequada. A refatoração deve priorizar segurança e integridade, depois implementar as camadas MVC propostas sem alterar contratos sem validação.
-
-### Quantidade de findings
+## 2. Resumo executivo
 
 | Severidade | Quantidade |
 | --- | ---: |
-| CRITICAL | 6 |
-| HIGH | 5 |
-| MEDIUM | 3 |
-| LOW | 1 |
-| **Total** | **15** |
+| CRITICAL | 2 |
+| HIGH | 4 |
+| MEDIUM | 4 |
+| LOW | 2 |
+| **TOTAL** | **12** |
+
+**Critérios acadêmicos:** **ATENDIDO**, mínimo de 5 findings distintos; **ATENDIDO**, ao menos 1 CRITICAL/HIGH; **ATENDIDO**, ao menos 2 MEDIUM; **ATENDIDO**, ao menos 2 LOW.
+
+**Riscos principais:** execução arbitrária de SQL, injeção SQL em operações de domínio, senhas em texto puro e expostas, ausência de autenticação/autorização, fronteiras MVC inexistentes, transações incompletas e vazamento de detalhes internos.
+
+## 3. Findings (ordenados por severidade e impacto)
+
+### P1-001 CRITICAL — Endpoint administrativo executa SQL arbitrário
+
+- **Localização:** `app.py:59-78`.
+- **Evidência observada:** `request.get_json()` fornece o campo `sql`, que é enviado diretamente a `cursor.execute(query)`; comandos `SELECT` e comandos de escrita são aceitos.
+- **Causa e impacto:** qualquer cliente que alcance a rota pode ler, alterar ou apagar dados, contornando as regras da aplicação. Não foi executada exploração nesta fase.
+- **Recomendação:** remover o endpoint de produção; se uma operação administrativa for necessária, substituí-la por comandos allowlisted, protegidos por autenticação e autorização explícitas.
+- **Confiança:** ALTA; **verificação pendente:** teste de acesso anônimo e confirmação em ambiente isolado.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-002 CRITICAL — SQL construído com entrada não parametrizada
+
+- **Localização:** `models.py:28-29`, `models.py:47-50`, `models.py:110-111`, `models.py:127-129`, `models.py:289-301`.
+- **Evidência observada:** valores de IDs, nome, descrição, credenciais, categoria e termo de busca são concatenados em strings SQL antes de `execute`.
+- **Causa e impacto:** entradas HTTP de produtos, usuários, login e busca podem alterar a semântica das consultas e comprometer confidencialidade e integridade.
+- **Recomendação:** usar parâmetros `?` em todas as consultas; separar repositórios por agregado e validar valores na camada de serviço.
+- **Confiança:** ALTA; **verificação pendente:** testes negativos de injeção para cada endpoint afetado.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-003 HIGH — Credencial secreta hardcoded e segredo exposto no health check
+
+- **Localização:** `app.py:6-8`, `controllers.py:276-291`.
+- **Evidência observada:** `SECRET_KEY` e `DEBUG=True` estão fixos no código; a resposta de `/health` inclui `db_path`, `debug` e o valor da chave.
+- **Causa e impacto:** o segredo pode ser comprometido pelo código e é retornado por uma rota pública; debug facilita exposição de informações em produção.
+- **Recomendação:** ler configurações de ambiente/secret store, falhar com segurança quando segredos obrigatórios faltarem, remover segredos da resposta e desligar debug por padrão.
+- **Confiança:** ALTA; **verificação pendente:** smoke test do health check sem dados sensíveis e boot com configuração ausente.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-004 HIGH — Senhas armazenadas e serializadas em texto puro
+
+- **Localização:** `database.py:31-32`, `database.py:73-79`, `models.py:75-103`.
+- **Evidência observada:** a coluna `usuarios.senha` recebe valores diretamente; `get_todos_usuarios` e `get_usuario_por_id` incluem `senha` nos dicionários retornados.
+- **Causa e impacto:** comprometimento do banco expõe credenciais reutilizáveis, e endpoints de usuários podem devolvê-las. A migração de usuários existentes ainda não foi verificada.
+- **Recomendação:** usar hash adaptativo com salt, nunca serializar senha, e definir migração/rehash compatível para dados legados.
+- **Confiança:** ALTA; **verificação pendente:** testes de registro/login e confirmação de que respostas não contêm senha.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-005 HIGH — Rotas sensíveis sem autenticação ou autorização demonstrada
+
+- **Localização:** `app.py:11-29`, `app.py:47-80`.
+- **Evidência observada:** rotas de criação/alteração/exclusão, listagem de usuários/pedidos, relatório, reset de banco e execução de SQL são registradas sem middleware, decorator ou verificação de papel/propriedade.
+- **Causa e impacto:** clientes não autenticados podem modificar catálogo, consultar dados e executar operações administrativas.
+- **Recomendação:** introduzir identidade autenticada, autorização por papel e propriedade por recurso; operações administrativas devem responder 401/403 quando não autorizadas.
+- **Confiança:** ALTA; **verificação pendente:** testes anônimos e de papéis cliente/admin.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-006 HIGH — Módulos de rotas, controller, domínio e persistência estão acoplados
+
+- **Localização:** `app.py:47-80`, `controllers.py:24-64`, `controllers.py:190-220`, `controllers.py:267-292`, `models.py:136-169`, `models.py:239-301`.
+- **Evidência observada:** rotas executam SQL diretamente; controllers validam regras, imprimem notificações e acessam banco; `models.py` calcula total, altera estoque, monta respostas e gera relatório.
+- **Causa e impacto:** não há fronteira testável entre HTTP, casos de uso e persistência; correções de segurança e mudanças de contrato ficam propensas a regressões.
+- **Recomendação:** manter routes apenas para binding HTTP, controllers para orquestração, services para regras, repositories para SQL, models para dados e errors para tratamento central.
+- **Confiança:** ALTA; **verificação pendente:** inspeção de imports e testes de unidade após a separação.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-007 MEDIUM — Criação de pedido não possui unidade transacional segura
+
+- **Localização:** `models.py:136-169`.
+- **Evidência observada:** o método lê estoque, insere pedido/itens e atualiza produtos em várias operações; há retorno antecipado por produto inexistente/estoque insuficiente antes do `commit`, sem rollback explícito nem atualização condicional de estoque.
+- **Causa e impacto:** falhas futuras entre escritas ou concorrência podem deixar pedido, itens e estoque inconsistentes; a corrida não foi reproduzida.
+- **Recomendação:** encapsular o caso de uso em transação, usar rollback em erro e atualização condicional/controle apropriado para estoque.
+- **Confiança:** ALTA para ausência de unidade explícita; **verificação pendente:** teste de rollback e concorrência em banco descartável.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-008 MEDIUM — Consultas N+1 ao carregar pedidos
+
+- **Localização:** `models.py:174-193`, `models.py:206-225`.
+- **Evidência observada:** após listar pedidos, o código executa uma consulta para itens de cada pedido e outra para o produto de cada item.
+- **Causa e impacto:** latência e número de consultas crescem com o volume de pedidos, degradando o endpoint e consumindo recursos.
+- **Recomendação:** usar `JOIN`/agregação ou consultas em lote e preservar o contrato de resposta.
+- **Confiança:** ALTA; **verificação pendente:** teste com dataset descartável e contagem de consultas.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-009 MEDIUM — Validação de entrada inconsistente e incompleta
+
+- **Localização:** `controllers.py:24-58`, `controllers.py:66-91`, `controllers.py:119-124`, `controllers.py:190-205`, `controllers.py:239-250`.
+- **Evidência observada:** criação valida tamanho do nome e categoria, mas atualização não repete essas regras; preço/estoque/quantidades não têm validação de tipo e itens de pedido são encaminhados ao modelo sem validar estrutura e quantidade positiva.
+- **Causa e impacto:** entradas malformadas podem produzir 500, valores inválidos ou estoque incorreto.
+- **Recomendação:** schemas/validadores compartilhados na borda e invariantes no service, com limites de payload e tipos explícitos.
+- **Confiança:** ALTA; **verificação pendente:** matriz de casos inválidos para criação, atualização, busca e pedido.
+- **Status pré-refatoração:** `ABERTO`.
+
+### P1-010 MEDIUM — Exceções genéricas vazam detalhes e não são tratadas centralmente
+
+- **Localização:** `app.py:77-78`, `controllers.py:10-12`, `controllers.py:21-22`, `controllers.py:60-62`, `controllers.py:291-292`.
+- **Evidência observada:** múltiplos `except Exception as e` retornam `str(e)` diretamente no JSON, com logging por `print` em alguns casos.
+- **Causa e impacto:** mensagens internas podem revelar SQL e estrutura; códigos de erro são inconsistentes e diagnóstico não é estruturado.
+- **Recomendação:** criar handlers centrais para erros conhecidos/desconhecidos, registrar contexto sem segredos e retornar mensagens públicas estáveis.
+- **Confiança:** ALTA; **verificação pendente:** testes de erro de banco e entrada inválida.
+- **Status pré-refatoração:** `ABERTO`.
 
-### Prioridades recomendadas
+### P1-011 LOW — Estado global de conexão e configuração de thread dificultam isolamento
 
-1. Remover o SQL arbitrário, parametrizar todas as consultas e proteger operações administrativas.
-2. Externalizar segredos, migrar senhas para hash seguro e remover dados sensíveis das respostas.
-3. Separar Controllers, Services e Repositories e tornar o fluxo de pedidos transacional.
+- **Localização:** `database.py:4-11`.
+- **Evidência observada:** `db_connection` é singleton global e a conexão é criada com `check_same_thread=False`; não há ciclo de vida por request nem fechamento observado.
+- **Causa e impacto:** acoplamento global, isolamento ruim entre testes e risco de comportamento concorrente não controlado.
+- **Recomendação:** usar conexão por contexto/request ou uma fábrica explícita e fechar recursos no teardown.
+- **Confiança:** ALTA; **verificação pendente:** teste concorrente e de isolamento entre requests.
+- **Status pré-refatoração:** `ABERTO`.
 
-## C. Findings confirmados
+### P1-012 LOW — Logging operacional por `print` e duplicação de notificações
 
-### F-001 — Credenciais hardcoded
+- **Localização:** `controllers.py:8-12`, `controllers.py:163-164`, `controllers.py:211-216`.
+- **Evidência observada:** logs de operação e notificações simuladas são impressos diretamente pelo controller, sem logger configurado nem abstração de integração.
+- **Causa e impacto:** observabilidade não estruturada, possível exposição de e-mail/identificadores e dificuldade de substituir o efeito colateral por integração real.
+- **Recomendação:** usar logging estruturado com redaction e service/adapter de notificações, mantendo o controller sem efeitos colaterais.
+- **Confiança:** ALTA; **verificação pendente:** inspeção de logs em ambiente de teste.
+- **Status pré-refatoração:** `ABERTO`.
 
-**Severidade:** CRITICAL  
-**Categoria:** Segurança  
-**Localização:** `code-smells-project/app.py:7`; `code-smells-project/database.py:75-78`
+## 4. APIs deprecated e dependências
 
-**Evidência:** A chave secreta da aplicação e credenciais de usuários de exemplo estão declaradas no código versionado. Os valores não são reproduzidos aqui.
+- **Uso direto de API deprecated/legada:** não identificado com evidência suficiente. O código usa `sqlite3` e Flask, mas não há versão de Python/runtime confirmada que permita classificar chamadas como deprecated.
+- **Dependências obsoletas/transitivas:** não verificado; `requirements.txt` declara Flask `3.1.1` e Flask-CORS `5.0.1`, sem auditoria do ambiente instalado.
+- **Limitações:** não foi executada auditoria de vulnerabilidades de dependências nem consultada documentação de depreciação nesta fase.
 
-**Descrição do problema:** Segredos e credenciais não são obtidos de variáveis de ambiente ou gerenciador de segredos.
+## 5. Inventário de contratos HTTP e baseline
 
-**Impacto:** Exposição do repositório pode permitir falsificação de sessão ou acesso às contas afetadas.
-
-**Recomendação:** Externalizar configurações sensíveis, remover valores versionados e rotacionar credenciais expostas.
-
-**Justificativa da severidade:** Valores concretos de segredo e credenciais estão presentes no código.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Verificar histórico e rotacionar credenciais.
-
-### F-002 — SQL Injection por concatenação
-
-**Severidade:** CRITICAL  
-**Categoria:** Segurança  
-**Localização:** `code-smells-project/models.py:28,47-62,68,92,109-110,126-128,140,149-164,174,188,192,220,224,280,289-299`
-
-**Evidência:** IDs, credenciais, campos de produto, status e filtros recebidos por fluxos HTTP são concatenados em strings SQL antes de `cursor.execute`.
-
-**Descrição do problema:** Dados controláveis pela requisição podem alterar a estrutura das consultas.
-
-**Impacto:** Leitura, alteração ou exclusão não autorizada de registros.
-
-**Recomendação:** Usar parâmetros `?` em todas as consultas e montar filtros dinâmicos com parâmetros separados.
-
-**Justificativa da severidade:** O padrão aparece em leitura, escrita, login e busca.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Executar testes negativos de injeção após a correção.
-
-### F-003 — Execução arbitrária de SQL
-
-**Severidade:** CRITICAL  
-**Categoria:** Segurança  
-**Localização:** `code-smells-project/app.py:59-79`
-
-**Evidência:** `POST /admin/query` lê `dados["sql"]` e executa o conteúdo diretamente com `cursor.execute(query)`.
-
-**Descrição do problema:** O cliente escolhe o comando SQL completo, sem whitelist, autenticação ou autorização.
-
-**Impacto:** Consulta, alteração e exclusão de dados fora das regras de negócio.
-
-**Recomendação:** Remover a rota; se houver necessidade administrativa, criar operações específicas, autenticadas e autorizadas.
-
-**Justificativa da severidade:** O risco é demonstrado diretamente pelo contrato do endpoint.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Mapear consumidores legítimos antes de remover o contrato.
-
-### F-004 — Falhas de autenticação e autorização
-
-**Severidade:** CRITICAL  
-**Categoria:** Segurança  
-**Localização:** `code-smells-project/app.py:10-29,47-79`; `code-smells-project/controllers.py:25-110,148-218,234-259`
-
-**Evidência:** Rotas de escrita, administração, relatórios e alteração de status não possuem middleware ou verificação de usuário/permissão. O login apenas compara credenciais e não emite sessão/token verificável.
-
-**Descrição do problema:** Não há mecanismo demonstrado para autenticar o chamador ou autorizar por papel e propriedade.
-
-**Impacto:** Acesso não autenticado a dados, operações destrutivas e recursos administrativos.
-
-**Recomendação:** Implementar autenticação, autorização por papel e verificação de propriedade; proteger rotas administrativas.
-
-**Justificativa da severidade:** Inclui operações destrutivas e administrativas.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Definir o contrato de autenticação esperado pelos clientes.
-
-### F-005 — Armazenamento e exposição insegura de senhas
-
-**Severidade:** CRITICAL  
-**Categoria:** Segurança  
-**Localização:** `code-smells-project/database.py:75-81`; `code-smells-project/models.py:75-100,105-128`; `code-smells-project/controllers.py:143-183`
-
-**Evidência:** Senhas são persistidas e comparadas em texto puro; listagens e buscas de usuário incluem o campo `senha`.
-
-**Descrição do problema:** A senha é tratada como dado recuperável, em vez de hash seguro, e é serializada em respostas.
-
-**Impacto:** Vazamento do banco ou da API expõe credenciais reutilizáveis.
-
-**Recomendação:** Migrar para `werkzeug.security` ou Argon2id/bcrypt, remover senha das serializações e rotacionar contas existentes.
-
-**Justificativa da severidade:** Armazenamento em texto puro e exposição HTTP são confirmados.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Planejar migração e invalidação das credenciais atuais.
-
-### F-006 — God Method e concentração no fluxo de pedidos
-
-**Severidade:** CRITICAL  
-**Categoria:** Arquitetura
-**Localização:** `code-smells-project/models.py:133-169`
-
-**Evidência:** `criar_pedido` valida estoque, calcula total, cria pedido e itens, atualiza estoque e confirma a transação em uma única função.
-
-**Descrição do problema:** Persistência, regra de negócio e coordenação do caso de uso estão misturadas.
-
-**Impacto:** Testes isolados são difíceis e mudanças no checkout podem afetar diretamente o banco.
-
-**Recomendação:** Extrair `OrderService` e repositories de produto/pedido, mantendo a transação no componente apropriado.
-
-**Justificativa da severidade:** O método concentra o fluxo de negócio mais sensível e várias tabelas.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Testar estoque, itens inválidos e rollback.
-
-### F-007 — Fat Controller
-
-**Severidade:** HIGH  
-**Categoria:** Arquitetura
-**Localização:** `code-smells-project/controllers.py:27-83,148-218,240-251`
-
-**Evidência:** Controllers validam campos, aplicam regras de produto e pedido, coordenam notificações e formatam respostas HTTP.
-
-**Descrição do problema:** Regras de negócio e efeitos externos estão acoplados ao framework Flask.
-
-**Impacto:** Baixa testabilidade e reutilização limitada.
-
-**Recomendação:** Delegar regras a Services e manter Controllers como coordenadores HTTP.
-
-**Justificativa da severidade:** Há lógica de negócio relevante em vários endpoints.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Cobrir cada caso de uso após a extração.
-
-### F-008 — Forte acoplamento entre camadas
-
-**Severidade:** HIGH  
-**Categoria:** Arquitetura
-**Localização:** `code-smells-project/controllers.py:1-3`; `code-smells-project/models.py:1`; `code-smells-project/app.py:1-4`
-
-**Evidência:** Controllers importam diretamente o módulo global `models` e `database`; não há contratos ou injeção de dependências.
-
-**Descrição do problema:** Camadas de HTTP dependem diretamente de implementações concretas de persistência.
-
-**Impacto:** Substituição de banco e testes isolados ficam difíceis.
-
-**Recomendação:** Introduzir Services e repositories injetáveis, sem abstrações desnecessárias.
-
-**Justificativa da severidade:** O acoplamento atravessa todos os fluxos principais.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Verificar dependências permitidas na implementação.
-
-### F-009 — Estado global mutável de banco
-
-**Severidade:** HIGH  
-**Categoria:** Arquitetura / Desempenho
-**Localização:** `code-smells-project/database.py:4-10`
-
-**Evidência:** `db_connection` global é reutilizada entre requisições com `check_same_thread=False`.
-
-**Descrição do problema:** Uma conexão mutável compartilhada não possui ciclo de vida por requisição nem isolamento explícito.
-
-**Impacto:** Problemas de concorrência, transações cruzadas e dificuldade de testes.
-
-**Recomendação:** Usar conexão por contexto de aplicação/requisição e fechar recursos ao final do contexto.
-
-**Justificativa da severidade:** O estado é compartilhado entre requisições concorrentes.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Teste concorrente e verificação do ciclo de vida.
-
-### F-010 — Configuração insegura e exposição de informações
-
-**Severidade:** HIGH  
-**Categoria:** Segurança
-**Localização:** `code-smells-project/app.py:8,88`; `code-smells-project/controllers.py:274-288`
-
-**Evidência:** Debug está habilitado e o health check retorna caminho do banco, modo de ambiente, flag de debug e chave secreta.
-
-**Descrição do problema:** Configuração de desenvolvimento e dados internos são expostos por configuração e resposta HTTP.
-
-**Impacto:** Facilita exploração e revela detalhes da implantação.
-
-**Recomendação:** Configurar por ambiente, desabilitar debug em produção e limitar o health check a informações não sensíveis.
-
-**Justificativa da severidade:** A chave secreta é retornada diretamente pelo endpoint.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Definir política de observabilidade por ambiente.
-
-### F-011 — Tratamento genérico de exceções e vazamento de erro
-
-**Severidade:** HIGH  
-**Categoria:** Qualidade / Segurança
-**Localização:** `code-smells-project/app.py:77`; `code-smells-project/controllers.py:10-291`
-
-**Evidência:** Vários handlers capturam `Exception` e retornam `str(e)` ao cliente ou imprimem o erro.
-
-**Descrição do problema:** Falhas distintas são tratadas como erro genérico e detalhes internos podem ser expostos.
-
-**Impacto:** Diagnóstico inconsistente, respostas inadequadas e divulgação de detalhes internos.
-
-**Recomendação:** Usar exceções de domínio, handler centralizado, logging estruturado e mensagens públicas controladas.
-
-**Justificativa da severidade:** O padrão cobre praticamente toda a interface HTTP.
-
-**Situação da evidência:** Confirmado por análise do código.
-**Validação adicional necessária:** Mapear códigos HTTP esperados pelos clientes.
-
-### F-012 — Consultas N+1 ao listar pedidos
-
-**Severidade:** MEDIUM  
-**Categoria:** Desempenho  
-**Localização:** `code-smells-project/models.py:181-196,214-228`
-
-**Evidência:** Para cada pedido são executadas consultas de itens e, para cada item, outra consulta de produto.
-
-**Descrição do problema:** O número de consultas cresce com pedidos e itens retornados.
-
-**Impacto:** Latência e carga no SQLite aumentam com o volume.
-
-**Recomendação:** Usar joins ou consultas em lote e medir o endpoint antes/depois.
-
-**Justificativa da severidade:** Afeta desempenho, mas não impede a funcionalidade atual.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Benchmark com dados representativos.
-
-### F-013 — Duplicação de consultas e serialização
-
-**Severidade:** MEDIUM  
-**Categoria:** Qualidade
-**Localização:** `code-smells-project/models.py:3-25,170-228,289-314`
-
-**Evidência:** A conversão de produto e a montagem de pedidos são repetidas em múltiplas funções.
-
-**Descrição do problema:** Alterações no formato ou consulta precisam ser replicadas manualmente.
-
-**Impacto:** Divergência de respostas e maior custo de manutenção.
-
-**Recomendação:** Extrair mappers/queries reutilizáveis e preservar os contratos atuais.
-
-**Justificativa da severidade:** A duplicação é observável em funções de leitura relacionadas.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Comparar respostas antes/depois.
-
-### F-014 — Validação de entrada inconsistente
-
-**Severidade:** MEDIUM  
-**Categoria:** Qualidade / Segurança  
-**Localização:** `code-smells-project/controllers.py:27-83,116-141,167-177,238-251`
-
-**Evidência:** Alguns campos são validados apenas por presença; conversões numéricas e estruturas de pedido não possuem validação uniforme antes de chegar ao SQL.
-
-**Descrição do problema:** Contratos de entrada são definidos dentro de handlers e variam entre endpoints.
-
-**Impacto:** Erros 500, dados inválidos e maior superfície para abuso.
-
-**Recomendação:** Centralizar schemas/validadores e rejeitar tipos, limites e relações inválidas com 4xx.
-
-**Justificativa da severidade:** A inconsistência é confirmada, mas o impacto exato depende dos payloads reais.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Definir e testar o contrato de cada endpoint.
-
-### F-015 — Uso de `print` para logging e efeitos externos simulados
-
-**Severidade:** LOW  
-**Categoria:** Qualidade  
-**Localização:** `code-smells-project/controllers.py:8,10,57,106,179-182,208-210,218,248-250`; `code-smells-project/app.py:56,83-86`
-
-**Evidência:** Eventos, erros e supostas notificações são emitidos diretamente por `print`.
-
-**Descrição do problema:** Não há níveis, contexto, correlação ou integração com logging/serviços de notificação.
-
-**Impacto:** Observabilidade limitada e dificuldade para distinguir efeito real de simulação.
-
-**Recomendação:** Usar logging configurado e Services/adapters explícitos para integrações.
-
-**Justificativa da severidade:** É principalmente um problema de manutenção e observabilidade.
-
-**Situação da evidência:** Confirmado por análise do código.  
-**Validação adicional necessária:** Não identificada.
-
-## D. APIs deprecated e dependências obsoletas
-
-Nenhuma API deprecated ou dependência obsoleta foi confirmada no escopo analisado. `flask==3.1.1` e `flask-cors==5.0.1` foram identificados em `requirements.txt`; não foi feita auditoria de vulnerabilidades ou suporte do ambiente instalado.
-
-## E. Riscos e suspeitas pendentes de validação
-
-### S-001 — Integridade concorrente do estoque
-
-**Localização:** `code-smells-project/models.py:133-169`
-**Indício encontrado:** O estoque é lido, validado e decrementado em operações separadas.
-**Por que ainda não foi confirmado:** Não foram executados testes concorrentes nem conhecido o modo de implantação.
-**Como validar:** Executar pedidos simultâneos para o mesmo produto e verificar saldo/rollback.
-**Impacto potencial:** Venda acima do estoque ou saldo inconsistente.
-
-### S-002 — Contratos de consumidores para rotas administrativas
-
-**Localização:** `code-smells-project/app.py:47-79`
-**Indício encontrado:** Existem endpoints administrativos sem autenticação.
-**Por que ainda não foi confirmado:** Não há documentação ou testes de clientes que permitam definir compatibilidade de remoção.
-**Como validar:** Inventariar consumidores e requisitos operacionais.
-**Impacto potencial:** Remoção sem migração pode quebrar operação legítima.
-
-## F. Recomendações arquiteturais para MVC
-
-### Estrutura sugerida
-
-```text
-code-smells-project/
-  app.py
-  config.py
-  routes/
-    product_routes.py
-    user_routes.py
-    order_routes.py
-  controllers/
-    product_controller.py
-    user_controller.py
-    order_controller.py
-  services/
-    product_service.py
-    user_service.py
-    order_service.py
-    auth_service.py
-  repositories/
-    product_repository.py
-    user_repository.py
-    order_repository.py
-  models/
-    entities.py
-  infrastructure/
-    database.py
-  schemas/
-    requests.py
-```
-
-### Responsabilidades recomendadas
-
-**Models:** entidades e invariantes simples; sem HTTP ou SQL de caso de uso.
-**Views / Routes:** rotas Flask, leitura de request e serialização de respostas.
-**Controllers:** coordenação entre request validada e Services.
-**Services:** regras de produtos, autenticação, pedidos, estoque e relatórios.
-**Repositories / Persistência:** SQL parametrizado, mapeamento e transações.
-**Configurações e componentes compartilhados:** configuração por ambiente, logging, tratamento de erros, autenticação e validação.
-
-### Componentes que devem ser preservados
-
-Os contratos atuais de endpoints e os nomes das tabelas devem ser preservados enquanto forem compatíveis com a correção de segurança. A inicialização SQLite pode ser mantida, mas deve sair do estado global e ser encapsulada na infraestrutura.
-
-### Plano arquitetural verificável proposto
-
-**Status do plano:** `AGUARDANDO_APROVACAO`
-
-**Arquitetura proposta:** MVC com Routes/Views, Controllers, Services, Models e Repositories; `app.py` permanece como composition root.
-
-| Componente atual | Componente futuro | Camada | Findings | Critério de aceite |
+| Método | Rota | Autenticação atual/esperada | Contrato conhecido | Validação planejada |
 | --- | --- | --- | --- | --- |
-| `app.py` rotas | módulos `routes/` e configuração | View/Config | F-003,F-004,F-010 | Rotas preservam métodos, paths e códigos |
-| `controllers.py` | controllers finos + `schemas/` | Controller/View | F-007,F-011,F-014 | Nenhum SQL ou regra complexa nas rotas |
-| `models.py` SQL | repositories | Repository | F-002,F-008,F-012,F-013 | SQL parametrizado e consultas em lote |
-| `models.py` pedidos | `order_service.py` | Service | F-006,F-009 | Pedido e estoque usam transação verificável |
-| usuários/login | `user_service.py` + auth | Service/Security | F-001,F-004,F-005 | Hash seguro, sem senha nas respostas |
-| `database.py` | `infrastructure/database.py` | Persistência | F-009 | Conexão por contexto e fechamento correto |
+| GET | `/` | Ausente / pública | 200 JSON com mensagem, versão e endpoints | smoke test 200 |
+| GET | `/produtos` | Ausente / leitura pública | 200 `dados`, `sucesso` | smoke test 200 |
+| GET | `/produtos/busca` | Ausente / leitura pública | 200 `dados`, `total`, `sucesso`; query `q`, `categoria`, `preco_min`, `preco_max` | casos válidos e entrada malformada |
+| GET | `/produtos/<int:id>` | Ausente / leitura pública | 200 produto ou 404 | existente/inexistente |
+| POST | `/produtos` | Ausente / deveria exigir papel autorizado | 201 com ID; 400 para validação | autorizado e anônimo |
+| PUT | `/produtos/<int:id>` | Ausente / deveria exigir papel autorizado | 200 atualização ou 404 | autorizado e payload inválido |
+| DELETE | `/produtos/<int:id>` | Ausente / deveria exigir papel autorizado | 200 exclusão ou 404 | autorizado e anônimo |
+| GET | `/usuarios` | Ausente / deveria restringir dados | 200 lista, atualmente inclui senha | resposta sem credencial |
+| GET | `/usuarios/<int:id>` | Ausente / deveria restringir dados | 200 usuário ou 404 | autorização e serialização |
+| POST | `/usuarios` | Ausente / cadastro público esperado | 201 com ID; 400 validação | registro e senha não exposta |
+| POST | `/login` | Sem sessão/token observado | 200 usuário sem senha ou 401 | credencial válida/inválida |
+| POST | `/pedidos` | Ausente / deveria exigir identidade | 201 pedido; 400 erro de domínio | estoque, rollback e anônimo |
+| GET | `/pedidos` | Ausente / deveria exigir papel | 200 lista | autorização |
+| GET | `/pedidos/usuario/<int:usuario_id>` | Ausente / deveria exigir proprietário/admin | 200 lista | isolamento entre usuários |
+| PUT | `/pedidos/<int:pedido_id>/status` | Ausente / deveria exigir papel | 200 ou 400 status inválido | autorização e status |
+| GET | `/relatorios/vendas` | Ausente / deveria exigir papel | 200 relatório | acesso anônimo negado |
+| GET | `/health` | Ausente / pública sem segredos | 200 status e contagens, atualmente inclui configuração sensível | resposta redigida |
+| POST | `/admin/reset-db` | Ausente / somente admin | 200 e apaga dados | não autorizado deve ser negado |
+| POST | `/admin/query` | Ausente / deve ser removida | 200/400/500 conforme query arbitrária | endpoint removido ou allowlist |
 
-**Dependências permitidas entre camadas:** Routes/Controllers -> Services -> Repositories; Services podem usar Models; Repositories dependem apenas da infraestrutura de banco. Routes não acessam SQL. Services não dependem de `flask.request`.
+**Comandos existentes de inicialização/teste:** `pip install -r requirements.txt` e `python app.py`, documentados em `README.md`. Não há comando de testes identificado.
 
-**Camadas deliberadamente não criadas:** Uma camada View HTML não será criada porque o projeto é uma API JSON; a serialização das respostas permanecerá nas Views/Routes.
+**Baseline executado nesta fase?** `NÃO`; a Fase 2 foi somente inspeção.
 
-**Critérios de aceite funcionais:** preservar endpoints, métodos, payloads e respostas existentes quando seguros; validar CRUD de produtos/usuários, login, pedidos, status, relatório e health check.
+## 6. Arquitetura MVC alvo
 
-**Critérios de aceite de segurança:** nenhum SQL arbitrário; consultas parametrizadas; segredo via ambiente; hash de senha; respostas sem senha; rotas administrativas protegidas ou removidas após decisão de compatibilidade; debug desabilitado em produção.
-
-**Critérios de aceite arquiteturais:** fluxo real atravessa as camadas propostas; nenhum acesso SQL em Routes/Controllers; Services concentram regras; repositories encapsulam persistência; conexão não é global compartilhada.
-
-**Regra de aprovação:** o status só pode mudar para `APROVADO` após autorização explícita do usuário.
-
-## G. Plano sugerido de refatoração
-
-| Etapa | Alteração proposta | Findings | Risco |
+| Camada | Responsabilidade | Módulos existentes a preservar | Alterações propostas |
 | --- | --- | --- | --- |
-| 1 | Definir configuração por ambiente, remover exposição de segredo e decidir rotas administrativas | F-001,F-003,F-004,F-010 | Alto |
-| 2 | Criar repositories e parametrizar SQL | F-002,F-008,F-012,F-013 | Alto |
-| 3 | Criar Services de usuário, produto e pedido com transações | F-005,F-006,F-009 | Alto |
-| 4 | Tornar Controllers finos e centralizar validação/erros/logging | F-007,F-011,F-014,F-015 | Médio |
-| 5 | Executar testes funcionais, de segurança, concorrência e arquitetura | Todos | Médio |
+| Routes/Views | HTTP, binding e serialização | regras de `app.py` | mover registros para blueprints/routes finas; remover SQL das rotas |
+| Controllers | Orquestração do caso de uso | handlers de `controllers.py` | manter contratos e delegar para services; retirar SQL, regras e notificações |
+| Services | Regras de negócio | validações e fluxo de pedidos existentes | extrair produto, usuário, pedido e relatório |
+| Repositories | Persistência, consultas e transações | SQL de `models.py` | parametrizar queries, transações e consultas em lote |
+| Models | Entidades/estrutura de domínio | tabelas e formas de dados atuais | separar representação de domínio de serialização e senha |
+| Config | Ambiente e segredos | composição em `app.py` | configuração por ambiente, sem segredo hardcoded |
+| Errors/Middlewares | Erros, CORS e proteção | CORS existente | handlers centralizados e autenticação/autorização |
 
-## H. Estratégia de validação após a refatoração
+**Fluxo esperado:** `Routes -> Controllers -> Services -> Repositories -> Models/DB`. O entry point permanece `app.py`, que deverá criar configuração, dependências e aplicação.
 
-### Verificações previstas
+## 7. Plano de refatoração priorizado — sujeito à aprovação
 
-- [ ] Verificar dependências e inicialização da aplicação.
-- [ ] Executar testes automatizados existentes; atualmente não foram encontrados.
-- [ ] Exercitar endpoints principais, códigos e formatos de resposta.
-- [ ] Testar CRUD, login, pedidos, estoque, status, relatório e health check.
-- [ ] Testar rejeição de SQL arbitrário e entradas de injeção.
-- [ ] Verificar ausência de senha, segredo e caminho interno nas respostas.
-- [ ] Testar concorrência do estoque e rollback transacional.
-- [ ] Inspecionar dependências entre Routes, Controllers, Services e Repositories.
+| Ordem | Findings atendidos | Alteração concreta | Arquivos/camadas previstos | Critério de aceite verificável | Risco/compatibilidade |
+| --- | --- | --- | --- | --- | --- |
+| 1 | P1-001, P1-003, P1-005 | Remover/fechar endpoints administrativos, configurar segredo por ambiente, desligar debug padrão e adicionar autorização | `app.py`, config, middleware | anônimo recebe 401/403; health não expõe segredos | mudança intencional de segurança |
+| 2 | P1-002, P1-004 | Extrair repositories com queries parametrizadas e hash adaptativo sem serializar senha; preservar credenciais legadas por verificação compatível e rehash gradual no login, sem imprimir ou devolver a senha | repositories, services, models, config de autenticação | testes de injeção falham com segurança; login legado válido continua funcionando e credenciais novas usam hash; respostas nunca contêm senha | migração de dados legados; não fazer conversão destrutiva nem exigir reset em massa |
+| 3 | P1-006, P1-009, P1-010 | Separar services/controllers/routes, validação compartilhada e erros centrais | routes, controllers, services, errors | controllers não importam SQL; respostas de erro são estáveis | risco de alteração de mensagens |
+| 4 | P1-007, P1-008, P1-011 | Corrigir unidade transacional de pedidos, consultas em lote e ciclo de vida da conexão | repositories/services/database | rollback e estoque consistente; consultas não N+1; testes isolados | risco de concorrência e dados existentes |
+| 5 | P1-012 | Substituir `print` por logger e isolar notificações | services/adapters/config | logs sem credenciais e efeitos colaterais fora do controller | integração real não disponível |
 
-Nenhuma verificação acima foi executada durante a auditoria; são critérios para a Fase 3.
+**Provisionamento seguro de usuários de teste:** antes dos testes autenticados, criar usuários descartáveis em banco SQLite temporário por fixture/script de teste, usando credenciais fornecidas somente por variáveis de ambiente do processo de teste. Os usuários deverão representar ao menos os papéis `admin` e `cliente`; nenhuma credencial de produção ou senha literal será adicionada ao código, relatório ou banco persistente.
 
-## I. Conclusão da auditoria
+**Compatibilidade de credenciais legadas:** como o banco atual contém registros legados em formato não-hash, a estratégia aprovada é detectar o formato legado somente no serviço de autenticação, permitir login válido durante a transição, rehashar a credencial após autenticação bem-sucedida e nunca expor o valor legado. Registros inválidos não serão convertidos silenciosamente; se a estratégia não puder ser implementada com segurança sem conhecer o formato dos dados reais, a migração será marcada como pendente e a mudança de autenticação ficará fora do escopo até decisão explícita.
 
-A análise confirma riscos críticos de segurança e uma arquitetura sem separação efetiva de regras, persistência e interface HTTP. A refatoração MVC é viável, mas deve ser incremental, preservar contratos e começar pela proteção dos dados e das operações administrativas.
+**Fora do escopo nesta execução:** auditoria de dependências transitivas e integração real de e-mail/SMS/push, por ausência de evidência e infraestrutura.
 
-### Status da execução
+**Preservar:** rotas, métodos e formatos de resposta legítimos, salvo respostas 401/403 e remoção do endpoint arbitrário por segurança.
 
-- Fase 1 — Análise: concluída.
-- Fase 2 — Auditoria: concluída.
-- Fase 3 — Refatoração: concluída.
+**Mudanças intencionais de contrato por segurança:** `/admin/query` será removido ou indisponibilizado; rotas administrativas e mutações passarão a exigir autenticação/autorização; `/health` deixará de retornar configuração sensível; respostas de usuário deixarão de conter senha.
 
-## J. Atualização obrigatória após a Fase 3
+**Dependências/migrações:** evitar novas dependências se possível; usar mecanismo de hash adaptativo já disponível ou justificar qualquer dependência nova. Não executar migração destrutiva, reset de usuários ou alteração do banco persistente; usar somente banco descartável/fixture isolado. A compatibilidade de registros legados deve ser validada antes de declarar a autenticação concluída.
 
-### Autorização do plano arquitetural
+**Condições para interromper/escalar:** incompatibilidade de dados legados, necessidade de alterar contratos fora deste plano, ausência de credenciais de teste ou falha que exija operação destrutiva.
 
-**Status do plano:** `APROVADO`
-**Autorização explícita:** Usuário respondeu `autorizar` à solicitação de início da Fase 3.
-**Plano autorizado:** Implementação da arquitetura MVC com Routes/Views, Controllers, Services, Repositories e infraestrutura, conforme seção F.
-**Alterações materiais posteriores:** Os módulos legados `models.py` e `database.py` foram removidos, pois mantê-los deixaria SQL inseguro e persistência fora do Repository. Essa decisão implementa, em vez de alterar, a separação aprovada.
+## 8. Plano de validação da Fase 3
 
-### Arquitetura implementada
-
-`app.py` é o composition root. `routes/api.py` contém a interface HTTP; `controllers.py` coordena request/response; `services/` contém validação e regras de usuários, produtos e pedidos; `repositories/` encapsula SQL parametrizado, transações e consultas em lote; `infrastructure/database.py` gerencia o ciclo de vida SQLite por contexto Flask; `config.py` exige `SECRET_KEY` por ambiente.
-
-### Matriz de conformidade arquitetural
-
-| Componente previsto | Camada | Arquivo implementado | Responsabilidade verificada | Integração verificada | Evidência | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| Rotas e configuração | View/Config | `routes/api.py`, `config.py` | Sim | Sim | Teste de import e URL map | APROVADO |
-| Controllers finos | Controller | `controllers.py` | Sim | Sim | Testes de endpoints; sem SQL no arquivo | APROVADO |
-| Repositories | Repository | `repositories/*.py` | Sim | Sim | Consultas parametrizadas e teste CRUD | APROVADO |
-| Services | Service | `services/*.py` | Sim | Sim | Login, validação, pedido e relatório | APROVADO |
-| Persistência por contexto | Infraestrutura | `infrastructure/database.py` | Sim | Sim | `compileall` e health check | APROVADO |
-| View HTML | Não aplicável | Não criada | Sim | Sim | API é JSON conforme README | APROVADO |
-
-### Diferenças em relação ao plano aprovado
-
-Nenhuma diferença material. A proteção por sessão foi usada sem nova dependência; `/admin/query` foi removido conforme o critério de segurança aprovado.
-
-### Critérios de aceite funcionais
-
-| Critério | Resultado | Evidência |
+| Verificação | Comando ou procedimento previsto | Critério de sucesso |
 | --- | --- | --- |
-| Aplicação importa e inicia | Aprovado | `python -m compileall -q .` e import de `app` |
-| Health check | Aprovado | `GET /health` retornou 200 |
-| Login e sessão | Aprovado | `POST /login` retornou 200 |
-| CRUD de produto | Aprovado | Criação via `POST /produtos` retornou 201 |
-| Criação de pedido | Aprovado | `POST /pedidos` retornou 201 |
-| Relatório de vendas | Aprovado | `GET /relatorios/vendas` retornou 200 |
+| Sintaxe/imports | `python -m compileall .` no projeto, excluindo banco gerado | sem erro |
+| Inicialização real | executar `python app.py` a partir de `code-smells-project` com configuração de teste e banco SQLite descartável; confirmar processo responsivo e encerrá-lo de forma controlada após os testes | aplicação realmente inicia, atende uma requisição e não usa debug/segredo inseguro por padrão |
+| Provisionamento de teste | criar, via fixture/script temporário e variáveis de ambiente, usuários descartáveis `admin` e `cliente` com papéis distintos | usuários podem autenticar sem credenciais hardcoded, sem tocar em dados de produção |
+| Autenticação positiva | login com usuário de teste válido; operação permitida de admin e operação permitida do cliente conforme o contrato aprovado; login de credencial legada válida, quando disponível no fixture | 200 no login válido; identidade/papel corretos; operações autorizadas funcionam; senha não aparece na resposta/log |
+| Autenticação negativa | login com senha inválida e usuário inexistente; chamadas anônimas a rotas protegidas; cliente tentando operação/admin ou recurso de outro usuário | 401/403 apropriados, sem alteração de dados e sem distinção indevida entre credenciais inválidas |
+| Endpoints existentes | Flask test client e smoke tests HTTP contra a aplicação iniciada, cobrindo cada método/rota inventariada quando seguro, com fixtures descartáveis | status, campos e efeitos legítimos preservados; mudanças de segurança documentadas; rotas destrutivas não executadas contra dados reais |
+| Segurança de entrada | payloads de injeção nos campos/consultas afetados e tentativa de uso do endpoint administrativo removido/fechado | nenhuma execução arbitrária; respostas seguras e dados íntegros |
+| Persistência | pedido válido, estoque insuficiente e falha intermediária | rollback e integridade |
+| MVC real | inspeção dos imports e call paths efetivos após a refatoração, complementada por testes de camada | routes fazem apenas HTTP/binding; controllers não executam SQL nem abrem conexão; services concentram regras; repositories concentram persistência/transações; repositories não retornam respostas HTTP |
 
-### Critérios de aceite de segurança
+Sem testes automatizados existentes, será criado apenas o suporte mínimo e descartável necessário para smoke tests e casos positivos/negativos durante a Fase 3. O resultado final deverá registrar comandos realmente executados, startup real, endpoints cobertos, usuários de teste provisionados, compatibilidade legada verificada ou pendente e qualquer endpoint não exercitado.
 
-| Controle de segurança | Resultado | Evidência |
-| --- | --- | --- |
-| SQL arbitrário removido | Aprovado | `POST /admin/query` retornou 404 |
-| SQL parametrizado | Aprovado | Repositories usam parâmetros `?`; módulos legados removidos |
-| Senhas protegidas e não expostas | Aprovado | Login usa `check_password_hash`; `/usuarios` não contém `senha` |
-| Rotas administrativas protegidas | Aprovado | Teste autenticou admin antes de listar/criar |
-| Segredo fora do código | Aprovado | `config.py` lê `SECRET_KEY` do ambiente |
+## 9. Aprovação humana obrigatória
 
-### Critérios de aceite arquiteturais
+**Status:** `AGUARDANDO_APROVACAO`
 
-| Critério | Resultado | Evidência |
-| --- | --- | --- |
-| Controllers não acessam persistência | Aprovado | Persistência está em `repositories/` |
-| Services não dependem de HTTP | Aprovado | Regras ficam em `services/`; request só nos Controllers |
-| Repositories isolam SQL | Aprovado | Todos os `execute` estão na infraestrutura/repositories |
-| Sem estado global de conexão | Aprovado | Conexão fica em `flask.g` e é fechada no teardown |
-| Consultas de pedidos sem N+1 | Aprovado | `OrderRepository._orders` usa consulta em lote com JOIN |
+**Escopo solicitado:** somente as alterações da seção 7, com validação da seção 8. Nenhuma mudança de código, instalação de dependências, migração ou operação destrutiva foi autorizada nesta fase.
 
-### Rastreabilidade e status final dos findings
-
-| Finding | Alteração realizada | Evidência de correção | Status |
-| --- | --- | --- | --- |
-| F-001 | `config.py`; seeds sem segredo literal | Import com `SECRET_KEY` de ambiente | corrigido |
-| F-002 | SQL parametrizado nos repositories | Inspeção dos repositories e fluxo funcional | corrigido |
-| F-003 | Remoção de `/admin/query` | Endpoint retornou 404 | corrigido |
-| F-004 | Sessão e `require_login`/admin | Operações protegidas no teste | corrigido |
-| F-005 | Hash e serialização pública | Login e ausência de `senha` verificados | corrigido |
-| F-006 | `OrderService` + `OrderRepository` transacional | Pedido criado no fluxo real | corrigido |
-| F-007 | Controllers delegam aos Services | Inspeção de `controllers.py` | corrigido |
-| F-008 | Dependências compostas em `app.py` | Fluxo Routes -> Controller -> Service -> Repository | corrigido |
-| F-009 | `flask.g` e teardown | Health check/import validam composição | corrigido |
-| F-010 | Configuração por ambiente e health mínimo | `config.py` e resposta sem segredo | corrigido |
-| F-011 | Controllers tratam exceções específicas | Respostas de validação testadas | corrigido |
-| F-012 | JOIN e consulta em lote | Inspeção de `OrderRepository._orders` | corrigido |
-| F-013 | Repositories centralizam serialização/consultas | Inspeção dos módulos | corrigido |
-| F-014 | Validação nos Services | Payloads inválidos tratados como 400 | corrigido |
-| F-015 | Logging legado removido do fluxo | Inspeção dos Controllers/Services | corrigido |
-
-### Testes reais e limitações
-
-Executados:
-
-```text
-python -m compileall -q .
-python -c "from app import app; ..."
-Flask test client: /health, /admin/query, /login, /usuarios, /produtos, /pedidos e /relatorios/vendas
-```
-
-Todos os checks focados passaram. Não foram encontrados testes automatizados preexistentes; não foi executado benchmark concorrente nem auditoria externa de dependências.
-
-### Conclusão da Fase 3 — Refatoração
-
-**Status final:** `CONCLUIDA`
-
-**Resumo da implementação:** A arquitetura MVC aprovada foi implementada com Services, Repositories, Routes e infraestrutura SQLite por contexto. Segurança, contratos principais e fluxos de produto, login, pedido e relatório foram verificados.
-
-**Critérios funcionais:** 6 aprovados, 0 reprovados, 0 pendentes.
-**Critérios de segurança:** 5 aprovados, 0 reprovados, 0 pendentes.
-**Critérios arquiteturais:** 5 aprovados, 0 reprovados, 0 pendentes.
-**Findings:** 15 corrigidos, 0 parcialmente corrigidos, 0 pendentes.
-
-**Pendências e limitações:** Não foram executados testes de carga/concorrência nem verificação externa de dependências.
-**Próximas ações necessárias:** Adicionar testes automatizados e definir política de rotação das credenciais de ambientes existentes.
+**Pergunta ao usuário:** `Phase 2 concluída. Aprova executar a Fase 3 conforme o plano apresentado? (sim/não)`
