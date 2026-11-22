@@ -1,246 +1,75 @@
 ---
 name: refactor-arch
-description: Analisa, audita e refatora projetos de software para uma arquitetura baseada em MVC, identificando problemas arquiteturais, de segurança, performance e qualidade de código. Use quando solicitado a auditar ou refatorar a arquitetura de um projeto.
-user-invocable: true
+description: Analyze, audit, and incrementally refactor legacy backend applications into MVC architecture across languages and frameworks. Use when asked to run refactor-arch, audit architecture and security, or perform an approved MVC refactoring.
 ---
 
-# Skill: Refatoração Arquitetural
+# Refactor Architecture Skill
 
-## Objetivo
+## Mission
 
-Analisar uma codebase, identificar problemas arquiteturais e de qualidade, gerar um relatório de auditoria e, mediante autorização do usuário, refatorar o projeto para uma arquitetura baseada em MVC.
+Analyze a legacy backend project, audit architectural/security/quality issues, then refactor high-impact problems into an MVC-based architecture while preserving verified application behavior. Be technology-agnostic: infer conventions from the actual stack, not from a hardcoded project name.
 
-A Skill deve funcionar com diferentes linguagens, frameworks e bancos de dados, sem assumir uma tecnologia específica.
+## Non-negotiable rules
 
-## Regras gerais
+1. Run phases in order: Analysis -> Audit -> explicit human approval -> Refactoring/Validation.
+2. Phases 1 and 2 are read-only for application source and configuration. Phase 2 may create/update only its audit Markdown report after inspecting the target repository; do not modify application code, dependencies, tests, or runtime data before approval.
+3. STOP after Phase 2 and request explicit approval. Do not interpret general instructions to run the skill as approval for Phase 3. If approval is ambiguous, stop.
+4. Never invent findings, line numbers, tests, endpoint behavior, or successful validation. A finding needs observed evidence and precise current file/line references.
+5. Report at least five distinct verified findings when they exist, including at least one CRITICAL/HIGH, two MEDIUM and two LOW where supported. If fewer exist, report the actual number and mark the minimum unmet. Never split one root cause into duplicates to reach a quota.
+6. Prioritize CRITICAL/HIGH security and MVC boundary violations. Aim to resolve at least five high-value findings when feasible, but five fixes are not an acceptance requirement; correctness and application behavior take precedence.
+7. Implement genuine MVC separation: routes/views handle HTTP, controllers orchestrate requests, services own business rules, repositories own persistence, models represent domain data, config owns environment settings, and errors are centrally handled. Do not add empty/artificial layers.
+8. Preserve existing endpoint routes, request/response contracts and domain behavior unless a security fix requires a documented change. Never preserve an exploitable behavior solely for backward compatibility.
+9. Do not claim all problems were fixed. Record resolved, partially resolved, deferred, and unverified findings.
+10. Do not print secrets or sensitive payment/personal data in reports or logs. Never commit real credentials.
+11. Avoid unrelated changes, wholesale rewrites, broad dependency upgrades, and new dependencies unless necessary and justified.
+12. Use minimal targeted reads and commands to conserve agent context and tool budget. Do not repeatedly dump the whole repository.
 
-1. Analise o projeto antes de propor alterações.
-2. Não presuma a linguagem, framework ou arquitetura: identifique-os examinando os arquivos existentes.
-3. Consulte os arquivos de referência indicados em cada fase.
-4. Preserve as funcionalidades e os contratos existentes da aplicação.
-5. Não invente problemas, arquivos, linhas ou resultados de testes.
-6. Informe sempre os arquivos e as linhas relacionados aos problemas encontrados.
-7. Adapte as recomendações à tecnologia identificada.
-8. Na Fase 1, não modifique arquivos. Na Fase 2, permita apenas a criação do relatório de auditoria; não altere o código-fonte nem outros arquivos da aplicação.
-9. Nunca prossiga para a Fase 3 sem autorização explícita do usuário.
-10. A arquitetura aprovada deve ser implementada de forma verificável; correções isoladas de segurança, performance ou organização não substituem a implementação das camadas aprovadas.
-11. Mantenha rastreabilidade entre cada finding, a alteração correspondente, a evidência de validação e o status final.
+## Reference loading (progressive disclosure)
 
-## Fase 1 — Análise do Projeto
+Read only the references needed for the current phase, from this skill directory:
 
-### Objetivo
+- Phase 1: `project-analysis.md`
+- Phase 2: `anti-pattern-catalog.md`, `audit-report-template.md`
+- Phase 3: `mvc-guidelines.md`, `refactoring-playbook.md`
+  If a referenced file is missing, stop and report which file is required; do not improvise its mandatory rules.
 
-Identificar a tecnologia, o domínio e a arquitetura atual do projeto.
+## Phase 1 — Project analysis (read-only)
 
-### Procedimentos
+1. Determine repository root and target project root from the current working directory. Never scan sibling projects unless requested.
+2. Inspect relevant manifests, entry points, source tree, configuration and database definitions. Exclude `.git`, dependencies, virtual environments, generated files, build outputs, caches and vendored code.
+3. Detect language, framework/version (only when evidenced), database/ORM, dependencies, domain, entry point, source-file count, current architecture and existing test commands.
+4. Map route -> controller/handler -> business logic -> persistence and list existing HTTP endpoints, methods, authentication assumptions and observable response contracts. Where unknown, mark unknown.
+5. Print a concise `PHASE 1: PROJECT ANALYSIS` summary with evidence paths. Do not modify files.
 
-1. Examine a estrutura de diretórios e os arquivos relevantes.
-2. Identifique a linguagem de programação.
-3. Identifique o framework e suas versões, quando disponíveis.
-4. Identifique as dependências e os bancos de dados utilizados.
-5. Identifique o domínio e as principais funcionalidades da aplicação.
-6. Mapeie a organização atual das responsabilidades e camadas.
-7. Identifique os pontos de entrada da aplicação.
-8. Determine a quantidade de arquivos analisados.
+## Phase 2 — Architecture audit (no application changes)
 
-Consulte obrigatoriamente:
+1. Read `anti-pattern-catalog.md` and inspect the relevant source ranges. Check architecture, SOLID, security, transactions, input validation, performance, error handling, quality, and deprecated APIs.
+2. Classify findings as CRITICAL, HIGH, MEDIUM, LOW using the catalog and the actual impact. Identify deprecated API usage separately from merely outdated/transitive dependencies.
+3. Each finding must contain: unique ID, severity, title, exact relative path and line/range, observed evidence (redacted if sensitive), risk/impact, concrete recommendation, and confidence/verification limits where relevant.
+4. Consolidate duplicate manifestations of the same root cause when appropriate. Sort by severity, then impact.
+5. Produce a focused MVC target design and a prioritized Phase 3 plan: what will change, what will stay unchanged, expected contract/security changes, risks, and tests. Identify approximately five high-value fixes where feasible; do not promise to fix every finding.
+6. Save the audit report following `audit-report-template.md`. If the repository is the three-project assignment, place reports at the parent repository's `reports/audit-project-1.md`, `audit-project-2.md`, or `audit-project-3.md` according to the current project. Otherwise use `reports/audit-<project-name>.md` in the repository root. Create only the report directory/file in this phase.
+7. Display summary counts and the proposed plan, then ask: `Phase 2 concluída. Aprova executar a Fase 3 conforme o plano apresentado? (sim/não)`.
+8. STOP. No code edits, dependency installation, migrations, test-data writes or destructive commands until the user explicitly approves.
 
-`references/project-analysis.md`
+## Phase 3 — Incremental MVC refactoring (only after explicit approval)
 
-### Saída esperada
+1. Read `mvc-guidelines.md` and `refactoring-playbook.md`. Verify the approved plan and current Git working tree. Do not overwrite unrelated user changes. If code changed since the audit, recheck affected evidence and scope.
+2. Capture baseline behavior before editing where feasible: startup command, route inventory, response/status expectations, and available automated tests. Use isolated test data; avoid destructive tests against real databases.
+3. Apply small, cohesive changes in dependency order: configuration/secrets and critical security; data access/transactions; services/domain logic; controllers; routes/views; central errors. Adapt to existing framework and retain useful existing structure.
+4. For each change, trace the finding(s) addressed and keep the patch minimal. If a fix requires an incompatible contract change, document it and seek approval if outside the approved plan.
+5. Verify MVC boundaries by checking actual imports/calls, not only folder names. Controllers must not directly execute SQL; routes must not contain substantive business logic; repositories must not own HTTP responses.
+6. Validate using available project-specific tools: syntax/build/import checks, application boot, endpoint smoke tests, and tests of both authorized and rejected security cases. When a regression depends on setup or external state, add or update reproducible automated regression tests with explicit setup, fixtures, commands, and teardown. For endpoints requiring data, use safe fixtures or a disposable database. Do not claim an endpoint passed without executing it.
+7. If validation fails, diagnose and make bounded corrections. If still failing, report the failure, affected endpoints, and rollback guidance; never print a success banner.
+8. After validation succeeds, create one safe local Git commit for the approved refactoring, reproducible regression tests, and directly related documentation. Never commit when validation fails or the relevant changes cannot be safely isolated.
+9. Before staging, inspect and isolate the intended scope. Stage only relevant files explicitly; do not use broad commands such as `git add .` or stage unrelated modifications. Verify the complete staged diff and status, and exclude secrets, credentials, databases, generated/build files, caches, environment files, and unrelated changes. Do not amend, rewrite history, or stage content outside the approved scope.
+10. Commit locally with a clear, scoped message describing the refactoring. Never push automatically and do not create remote branches or pull requests. If staging or isolation verification reveals secrets, excluded artifacts, or unrelated changes, stop and report that no commit was created.
+11. Produce `PHASE 3: REFACTORING RESULT` with structure before/after, findings fixed/deferred, validation command/results, reproducible regression test commands and results when applicable, endpoint coverage, known regressions, final status `CONCLUIDA`, `PARCIALMENTE_CONCLUIDA`, or `FALHOU`, and, if a commit was created, the full commit hash and exact commit message. If no commit was created, state that explicitly and give the reason.
 
-Apresente um resumo contendo:
+## Completion criteria
 
-- Linguagem e versão.
-- Framework e versão.
-- Principais dependências.
-- Banco de dados.
-- Domínio da aplicação.
-- Arquitetura atual.
-- Estrutura de diretórios relevante.
-- Quantidade de arquivos analisados.
-
-Ao terminar, avance para a Fase 2.
-
-## Fase 2 — Auditoria Arquitetural
-
-### Objetivo
-
-Identificar e classificar os anti-patterns e code smells encontrados no projeto.
-
-### Procedimentos
-
-1. Consulte `references/anti-pattern-catalog.md`.
-2. Analise os arquivos relevantes da aplicação.
-3. Compare os problemas encontrados com os critérios do catálogo.
-4. Identifique violações arquiteturais, problemas de segurança, performance e qualidade.
-5. Verifique o uso de APIs deprecated, considerando a tecnologia e a versão identificadas.
-6. Classifique cada problema em CRITICAL, HIGH, MEDIUM ou LOW.
-7. Informe o arquivo e as linhas exatas de cada ocorrência.
-8. Descreva o problema, seu impacto e a recomendação de correção.
-9. Organize os achados por ordem de severidade.
-10. Consulte `references/mvc-guidelines.md` e elabore uma proposta arquitetural verificável, adaptada à tecnologia e às necessidades reais do projeto, contendo:
-    - a arquitetura proposta e as camadas que deverão ser implementadas;
-    - as responsabilidades de cada camada;
-    - o mapeamento entre componentes existentes e componentes propostos;
-    - as dependências permitidas entre as camadas;
-    - os findings relacionados a cada mudança arquitetural;
-    - os critérios de aceite funcionais, de segurança e arquiteturais;
-    - a justificativa para qualquer camada não aplicável ou que não será implementada;
-    - a identificação individual dos componentes e arquivos previstos, com responsabilidades, dependências e critérios de aceite verificáveis, evitando referências genéricas como `controllers/*`, `services/*` ou `repositories/*` na matriz de implementação;
-    - uma solução recomendada para cada mudança de segurança, contrato ou comportamento existente, com justificativa e impacto;
-    - a identificação explícita das decisões pendentes por falta de requisitos, que não poderão ser executadas sem autorização específica, mesmo após aprovação geral da Fase 3.
-11. Inclua a proposta arquitetural no relatório de auditoria, identificando-a como `AGUARDANDO_APROVACAO`.
-12. Não implemente a proposta nesta fase. A implementação somente poderá ocorrer após autorização explícita do usuário.
-
-Consulte obrigatoriamente:
-
-- `references/anti-pattern-catalog.md`
-- `references/report-template.md`
-
-### Regras obrigatórias
-
-- Não invente findings para atingir uma quantidade mínima.
-- Diferencie problemas confirmados de suspeitas que precisam de investigação.
-- Não modifique o código-fonte nesta fase; permita somente a criação do relatório de auditoria.
-- Gere o relatório completo de auditoria.
-- Salve o relatório em `reports/`, na raiz do repositório principal (ao lado das pastas dos projetos), usando o nome `audit-project-1.md`, `audit-project-2.md` ou `audit-project-3.md`, conforme o projeto analisado.
-- Crie a pasta `reports/` na raiz do repositório principal se necessário. A criação do relatório é permitida na Fase 2; não modifique o código-fonte da aplicação.
-- Apresente ao usuário o caminho do relatório gerado antes de solicitar autorização para a Fase 3.
-- A arquitetura descrita no relatório deve ser identificada como `PROPOSTA`, nunca como aprovada antes da autorização explícita do usuário.
-- A conclusão da auditoria não representa aprovação automática da arquitetura nem autorização para modificar o código.
-- Registre no relatório o status do plano arquitetural como `AGUARDANDO_APROVACAO` até que o usuário autorize explicitamente sua implementação.
-
-Ao finalizar, pergunte ao usuário:
-
-**"Auditoria concluída. Deseja prosseguir com a Fase 3 — Refatoração?"**
-
-Aguarde a autorização explícita antes de continuar.
-
-Se o usuário não autorizar, encerre a execução sem modificar o projeto.
-
-## Fase 3 — Refatoração e Validação
-
-### Pré-condição
-
-Esta fase somente poderá ser executada após a autorização explícita do usuário.
-
-Antes de qualquer alteração, a Skill deve também consultar obrigatoriamente:
-
-- `references/mvc-guidelines.md`, para responsabilidades e dependências entre camadas;
-- `references/refactoring-playbook.md`, para transformações e ordem de execução;
-- `references/report-template.md`, para critérios de aceite, rastreabilidade e atualização final do relatório.
-
-### Objetivo
-
-Corrigir os problemas identificados e organizar o projeto em uma arquitetura baseada em MVC, preservando seu comportamento original.
-
-### Procedimentos
-
-1. Consulte `references/mvc-guidelines.md`.
-2. Consulte `references/refactoring-playbook.md`.
-3. Antes de editar, verifique o plano arquitetural apresentado no relatório de auditoria e a autorização explícita do usuário. O plano deve conter:
-   - a arquitetura escolhida e as camadas que serão realmente implementadas;
-   - as responsabilidades de cada camada;
-   - o mapeamento entre componentes atuais e futuros componentes;
-   - as dependências permitidas entre camadas;
-   - os findings relacionados a cada mudança;
-   - critérios de aceite funcionais, de segurança e arquiteturais;
-   - a justificativa explícita para qualquer camada prevista que não será criada.
-4. Se o relatório já apresentar um plano arquitetural completo e o usuário autorizar explicitamente sua implementação, registre o status como `APROVADO` e prossiga com a execução, sem solicitar uma segunda autorização para o mesmo plano.
-5. Se o plano estiver incompleto ou exigir mudanças materiais em relação à proposta apresentada na auditoria, complete ou revise o plano, apresente as diferenças ao usuário e solicite autorização explícita antes de modificar o código. Enquanto essa autorização não for concedida, mantenha o status `AGUARDANDO_APROVACAO`.
-6. Implemente todas as camadas, responsabilidades e dependências previstas no plano aprovado. Não substitua uma camada aprovada por reorganização superficial, renomeação de funções ou mera correção de segurança.
-7. Se uma mudança relevante exigir alterar camadas, responsabilidades, dependências ou contratos previstos no plano, interrompa a execução, descreva a diferença e solicite nova autorização. Não continue com o plano alterado sem essa autorização.
-8. Identifique quais responsabilidades pertencem a Models, Views/Routes, Controllers, Services, Repositories e componentes compartilhados, conforme as camadas escolhidas.
-9. Extraia configurações e credenciais do código-fonte.
-10. Organize as responsabilidades em módulos e camadas adequados à tecnologia, implementando efetivamente as camadas aprovadas.
-11. Centralize o tratamento de erros quando aplicável.
-12. Preserve os endpoints, contratos, regras de negócio e funcionalidades existentes, salvo mudanças de segurança aprovadas e documentadas.
-13. Atualize imports, dependências e configurações afetadas.
-14. Evite alterações desnecessárias em partes que já estejam corretamente organizadas.
-15. Após cada mudança relevante, verifique as dependências entre camadas e confirme que regras de negócio e persistência permanecem nas camadas definidas pelo plano.
-
-### Adaptação arquitetural
-
-Aplique os princípios do MVC respeitando as convenções da tecnologia utilizada.
-
-Não force uma estrutura idêntica entre linguagens e frameworks diferentes.
-
-Se o projeto já possuir camadas bem organizadas, preserve-as e faça apenas as melhorias necessárias.
-
-Os exemplos em Python e JavaScript presentes nos arquivos de referência são ilustrativos. Identifique primeiro a tecnologia real do projeto e aplique os princípios arquiteturais equivalentes, sem copiar os exemplos literalmente ou introduzir dependências desnecessárias.
-
-### Validação obrigatória
-
-Após a refatoração:
-
-1. Execute os testes existentes.
-2. Verifique se a aplicação inicia sem erros.
-3. Verifique os endpoints originais.
-4. Execute testes adicionais quando necessário.
-5. Verifique imports, dependências e configurações.
-6. Compare o comportamento anterior e posterior.
-7. Verifique a arquitetura implementada:
-   - confirme que as camadas aprovadas existem ou documente a divergência autorizada;
-   - confirme que cada componente está na camada planejada;
-   - confirme que Controllers não executam persistência diretamente;
-   - confirme que Services não dependem de requisições ou respostas do framework;
-   - confirme que Repositories encapsulam a persistência quando previstos;
-   - confirme que Models não acumulam responsabilidades de Service e Repository;
-   - confirme que as dependências entre camadas seguem o plano.
-8. Separe os critérios de aceite em:
-   - **Funcionais:** endpoints, contratos, regras de negócio e regressões;
-   - **Segurança:** autenticação, autorização, segredos, validação, SQL e dados sensíveis;
-   - **Arquiteturais:** camadas, responsabilidades, dependências e ausência de acoplamentos proibidos.
-
-9. Para cada finding auditado, registre a alteração, os arquivos envolvidos, a evidência de verificação e classifique-o como `corrigido`, `parcialmente corrigido` ou `pendente`.
-10. Preencha no relatório de auditoria a matriz de conformidade arquitetural definida em `references/report-template.md`, comparando todos os componentes previstos no plano aprovado com os componentes realmente implementados. Verifique responsabilidades, integração no fluxo da aplicação e dependências entre camadas, registrando evidências e classificando cada item como `APROVADO`, `REPROVADO` ou `PENDENTE`.
-11. Informe problemas que não puderam ser corrigidos.
-
-### Regras obrigatórias de conclusão da Fase 3
-
-A conclusão da refatoração deve considerar conjuntamente os critérios funcionais, de segurança e arquiteturais, além da conformidade com o plano aprovado.
-
-Classifique o resultado final como:
-
-- `NÃO_INICIADA`: a Fase 3 ainda não recebeu autorização explícita e nenhuma refatoração foi executada. Este status deve constar no relatório gerado na Fase 2 enquanto o plano arquitetural estiver `AGUARDANDO_APROVACAO`. Não classifique a ausência de autorização como execução incompleta.
-- `CONCLUIDA`: todos os critérios obrigatórios foram verificados e aprovados; os componentes previstos no plano aprovado foram implementados e integrados; não existem critérios obrigatórios pendentes ou reprovados.
-- `PARCIALMENTE_CONCLUIDA`: existem critérios obrigatórios pendentes ou reprovados, mas o usuário autorizou explicitamente encerrar a execução com essas limitações documentadas.
-- `INCOMPLETA`: existem critérios obrigatórios pendentes ou reprovados e não houve autorização explícita para encerrar parcialmente; ou a implementação diverge materialmente do plano aprovado sem autorização.
-
-Regras adicionais:
-
-1. Não utilizar a quantidade de arquivos criados, classes implementadas ou findings declarados corrigidos como prova suficiente de conclusão.
-2. Não considerar verificações não executadas como aprovadas.
-3. Registrar no relatório os critérios pendentes ou reprovados, suas evidências e os próximos passos necessários.
-4. Manter o status final consistente entre as seções I e J do relatório.
-5. Não solicitar autorização para conclusão parcial quando ainda for possível continuar as correções e validações dentro do escopo aprovado.
-6. Registre os comandos utilizados e os resultados reais das verificações. Para cada endpoint testado, informe método, rota e resultado obtido. Caso não seja possível executar a aplicação ou testar algum endpoint, informe o motivo e marque a validação como pendente, sem declarar sucesso.
-
-### Saída esperada
-
-Apresente:
-
-- Plano arquitetural executado e comparação com o plano aprovado.
-- Nova estrutura de diretórios.
-- Principais arquivos criados, alterados ou removidos.
-- Findings com rastreabilidade entre problema, alteração, evidência e classificação final.
-- Critérios funcionais, de segurança e arquiteturais, cada um com resultado real.
-- Problemas corrigidos, parcialmente corrigidos e pendentes.
-- Resultado dos testes.
-- Resultado da inicialização da aplicação.
-- Resultado da validação dos endpoints.
-- Limitações e diferenças em relação ao plano aprovado.
-- Relatório de auditoria atualizado ao final da Fase 3.
-- Evidências reais dos testes, inspeções e comandos executados para cada critério.
-- Status final de cada finding: `corrigido`, `parcialmente corrigido` ou `pendente`.
-- Registro explícito de qualquer critério arquitetural pendente e da autorização do usuário para eventual conclusão parcial.
-
-## Regras finais
-
-- Trabalhe sempre em etapas sequenciais.
-- Priorize segurança e preservação de comportamento.
-- Não aplique transformações sem justificativa técnica.
-- Não considere que a simples criação de pastas MVC significa que a arquitetura está correta.
-- Não considere a refatoração concluída se a arquitetura aprovada não tiver sido implementada ou se a divergência não tiver nova autorização.
-- Seja transparente sobre limitações e validações não realizadas.
+- Phase 1 accurately describes the stack, domain, source count and architecture.
+- Phase 2 includes at least five verified distinct findings where supported, with exact lines and a saved report; deprecated APIs are checked, and approval is requested.
+- Phase 3 establishes actual MVC responsibilities, safe configuration, central error handling, a clear entry point, and documented startup/endpoint validation.
+- Security behavior is explicitly tested where changed; original supported endpoints remain functional or justified contract changes are documented.
+- Any unmet requirement is visibly marked as pending, never silently reported as completed.

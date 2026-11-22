@@ -1,766 +1,401 @@
-# Playbook de Refatoração Arquitetural
+# Refactoring Playbook — Technology-Agnostic MVC
 
-## 1. Objetivo
+## Purpose and execution limits
 
-Este documento orienta a execução da Fase 3 — Refatoração da Skill `refactor-arch`.
+Use this reference **only in Phase 3 after explicit approval**. Apply only transformations named in the approved audit plan. Favor minimal, reversible patches over wholesale rewrites. Each transformation must link to a verified finding, preserve legitimate endpoint contracts, and include a verification step. Examples are illustrative; inspect the actual framework, versions, database, and code before adapting them. Never paste sample credentials into production code.
 
-Apresenta transformações práticas de código, com exemplos de antes e depois, para corrigir problemas arquiteturais, de segurança, desempenho e qualidade.
+## Budget-conscious execution
 
-A Skill deve consultar este documento juntamente com `mvc-guidelines.md` e com o relatório de auditoria.
+1. Reuse Phase 1 route inventory and Phase 2 evidence. Re-read only changed files and immediate dependencies.
+2. Inspect Git status and capture baseline startup/tests before editing. Use a disposable DB and sanitized fixtures.
+3. Implement critical security and configuration fixes first, then persistence, services, controllers, routes, and error handling. Keep edits small.
+4. Prefer existing framework facilities and installed libraries; add dependencies only when necessary and justified.
+5. After each cohesive patch, run the narrowest relevant check. Run the complete boot/endpoint suite at the end.
+6. Never silently skip failing checks or claim unexecuted tests passed. Report resolved, partial, deferred, and unverified findings.
+7. When applicable, add or update reproducible regression tests before the final validation. Tests must use disposable data or sanitized fixtures, document setup and teardown, and provide commands that can be rerun locally. Record the exact test command and observed result in the Phase 3 report.
 
-O relatório de auditoria deve conter a proposta arquitetural elaborada na Fase 2, inicialmente identificada como `AGUARDANDO_APROVACAO`.
+## Safe Phase 3 commit gate
 
-A proposta somente poderá ser considerada `APROVADO` após autorização explícita do usuário para sua implementação.
+Only after every required validation has passed may the approved changes be committed locally.
 
-Na Fase 3, a Skill deve implementar o plano aprovado, respeitando suas camadas, responsabilidades, dependências e critérios de aceite.
+1. Identify the exact files implementing the approved refactoring, regression tests, and directly related documentation.
+2. Inspect `git status` and the unstaged diff. Reconfirm that the relevant changes can be separated from pre-existing or unrelated work. Never overwrite or revert unrelated modifications.
+3. Stage only the explicitly identified relevant files. Do not use broad staging commands and do not stage directories merely to include everything beneath them unless every contained file is in scope.
+4. Verify the staged file list and full staged diff. Exclude secrets or credentials, databases, generated/build outputs, caches, virtual environments, environment files, dependency/vendor trees, and unrelated modifications.
+5. If any staged content is unsafe or the approved scope cannot be isolated cleanly, unstage it and do not create a commit. Report the isolation problem in the Phase 3 result.
+6. Create one local commit only when the staged diff is verified safe and complete. Use a clear message scoped to the refactoring.
+7. Record the commit hash and exact message in the Phase 3 report. Never push, publish, create a remote branch, open a pull request, or amend commits automatically.
+8. A `PARCIALMENTE_CONCLUIDA` status does not automatically prevent a local Git commit when all required validation checks for the implemented changes have passed, remaining limitations are documented, and the staged changes are safe and within the approved scope. A `FALHOU` status, failed required validation checks, or unsafe staging must prevent the commit. The commit must still follow all other safety requirements defined in this playbook.
 
-Caso seja necessária uma mudança material no plano aprovado, a Skill deve interromper as alterações afetadas, apresentar a divergência e solicitar nova autorização antes de prosseguir.
+## Transformation 1 — SQL injection -> parameterized queries (CRITICAL)
 
-**Regras obrigatórias:**
+**Signal:** untrusted input interpolated or concatenated into SQL text. Parameters protect _values_, not dynamic identifiers; allowlist any identifiers.
 
-1. Não executar nenhuma refatoração antes da autorização explícita do usuário.
-2. Não aplicar exemplos mecanicamente.
-3. Adaptar as transformações à linguagem, ao framework e às bibliotecas existentes.
-4. Preservar funcionalidades e contratos HTTP sempre que possível.
-5. Não inventar requisitos de negócio, credenciais ou regras de autorização.
-6. Executar alterações incrementais.
-7. Validar a aplicação e os endpoints após a refatoração.
-8. Registrar mudanças, resultados e limitações.
-
-Os exemplos deste documento são ilustrativos e não representam código real dos projetos analisados. Python e JavaScript foram escolhidos apenas para demonstrar transformações práticas. A Skill não deve priorizar essas linguagens, assumir que o projeto utiliza seus frameworks ou reproduzir os exemplos literalmente. Para qualquer outra tecnologia, deve aplicar o princípio arquitetural equivalente utilizando as convenções e ferramentas apropriadas.
-
----
-
-## 2. Transformação 1 — Fat Controller para Controller + Service
-
-**Problema:** a rota concentra tratamento HTTP e regras de negócio.
-
-**Objetivo:** separar a coordenação HTTP das regras de negócio.
-
-### Antes
+**Before (Python):**
 
 ```python
-@app.route("/orders", methods=["POST"])
-def create_order():
-    data = request.get_json()
-    total = sum(item["price"] * item["quantity"] for item in data["items"])
-
-    if total <= 0:
-        return {"error": "Pedido inválido"}, 400
-
-    order = save_order(data, total)
-    return jsonify(order), 201
+sql = f"SELECT * FROM products WHERE name = '{name}'"
+rows = conn.execute(sql).fetchall()
 ```
 
-### Depois
+**After (Python):**
 
 ```python
-# routes/order_routes.py
-@app.route("/orders", methods=["POST"])
-def create_order():
-    return order_controller.create(request.get_json())
-
-
-# controllers/order_controller.py
-class OrderController:
-    def __init__(self, order_service):
-        self.order_service = order_service
-
-    def create(self, data):
-        try:
-            order = self.order_service.create(data)
-            return jsonify(order), 201
-        except ValueError:
-            return {"error": "Pedido inválido"}, 400
-
-
-# services/order_service.py
-class OrderService:
-    def __init__(self, order_repository):
-        self.order_repository = order_repository
-
-    def create(self, data):
-        total = sum(
-            item["price"] * item["quantity"]
-            for item in data["items"]
-        )
-
-        if total <= 0:
-            raise ValueError("Pedido inválido")
-
-        return self.order_repository.save(data, total)
-
-
-# repositories/order_repository.py
-class OrderRepository:
-    def __init__(self, persistence):
-        self.persistence = persistence
-
-    def save(self, data, total):
-        return self.persistence.save_order(data, total)
+rows = conn.execute(
+    "SELECT * FROM products WHERE name = ?", (name,)
+).fetchall()
 ```
 
-**Cuidados:**
+**Before (Node sqlite3):**
 
-- Preservar os códigos HTTP e o formato das respostas.
-- Garantir que erros de validação continuem retornando respostas adequadas.
-- Centralizar o tratamento de exceções quando necessário.
-- Manter regras de negócio no Service e operações de persistência no Repository, quando essas camadas estiverem previstas no plano aprovado.
-- Não permitir que a simples extração de funções seja considerada implementação arquitetural completa.
-- Não criar Services ou Repositories desnecessários quando o plano aprovado justificar uma arquitetura mais simples.
-- Adaptar a composição das dependências às convenções do framework utilizado.
-- Os exemplos são ilustrativos e não devem ser copiados literalmente para o projeto analisado.
+```javascript
+db.get(`SELECT * FROM users WHERE email = '${email}'`, callback);
+```
 
----
+**After (Node sqlite3):**
 
-## 3. Transformação 2 — SQL no Controller para Repository
+```javascript
+db.get("SELECT * FROM users WHERE email = ?", [email], callback);
+```
 
-**Problema:** o Controller acessa diretamente o banco de dados.
+**Verify:** benign lookup still works; injection-shaped input is treated as data; no string-built SQL from request fields remains in affected paths.
 
-**Objetivo:** isolar a persistência.
+## Transformation 2 — Arbitrary SQL/admin access -> domain operations and authorization (CRITICAL)
 
-### Antes
+**Before (Flask):**
 
 ```python
-@app.route("/products/<int:product_id>")
+@app.post('/admin/query')
+def query():
+    return jsonify(db.execute(request.json['sql']).fetchall())
+```
+
+**After (Flask):**
+
+```python
+# Remove the arbitrary-query endpoint entirely.
+@products_bp.get('/products/<int:product_id>')
 def get_product(product_id):
-    cursor = connection.execute(
-        "SELECT * FROM products WHERE id = ?",
-        (product_id,)
-    )
-    product = cursor.fetchone()
-    return jsonify(dict(product))
+    return product_controller.get_product(product_id)
 ```
 
-### Depois
+**Verify:** former arbitrary-SQL route returns 404/405 as appropriate; authorized domain endpoints work. If retaining a legitimate admin feature, require explicit role checks and fixed, parameterized operations. A route being hidden or renamed is not authorization.
+
+## Transformation 3 — Hardcoded secrets/debug -> environment configuration (CRITICAL/HIGH)
+
+**Before (Flask):**
 
 ```python
-# repositories/product_repository.py
-class ProductRepository:
-    def __init__(self, connection):
-        self.connection = connection
-
-    def find_by_id(self, product_id):
-        cursor = self.connection.execute(
-            "SELECT * FROM products WHERE id = ?",
-            (product_id,)
-        )
-        return cursor.fetchone()
-
-
-# services/product_service.py
-class ProductService:
-    def __init__(self, product_repository):
-        self.product_repository = product_repository
-
-    def get_product(self, product_id):
-        product = self.product_repository.find_by_id(product_id)
-
-        if product is None:
-            raise LookupError("Produto não encontrado")
-
-        return dict(product)
-
-
-# controllers/product_controller.py
-class ProductController:
-    def __init__(self, product_service):
-        self.product_service = product_service
-
-    def get_product(self, product_id):
-        try:
-            product = self.product_service.get_product(product_id)
-            return jsonify(product), 200
-        except LookupError:
-            return {"error": "Produto não encontrado"}, 404
+app.secret_key = 'fixed-secret'
+app.run(debug=True, host='0.0.0.0')
 ```
 
-**Cuidados:**
-
-- Respeitar a biblioteca de banco existente.
-- Preservar a estrutura dos dados retornados e os contratos HTTP.
-- Manter operações de persistência no Repository quando essa camada estiver prevista no plano aprovado.
-- Utilizar o Service para coordenar a operação e aplicar regras de negócio, quando previsto.
-- Evitar acesso direto do Controller ao Repository quando o plano aprovado exigir a intermediação do Service.
-- Não duplicar uma camada de persistência que já funciona adequadamente.
-- Não criar camadas artificiais sem justificativa arquitetural.
-- Adaptar a composição das dependências e o tratamento de exceções à tecnologia utilizada.
-
----
-
-## 4. Transformação 3 — SQL Injection para consulta parametrizada
-
-**Problema:** valores não confiáveis são concatenados em comandos SQL.
-
-**Objetivo:** impedir que entradas alterem a estrutura da consulta.
-
-### Antes
-
-```python
-def find_user(email):
-    sql = "SELECT * FROM users WHERE email = '" + email + "'"
-    return connection.execute(sql).fetchone()
-```
-
-### Depois
-
-```python
-def find_user(email):
-    sql = "SELECT * FROM users WHERE email = ?"
-    return connection.execute(sql, (email,)).fetchone()
-```
-
-**Cuidados:**
-
-- Adaptar os marcadores de parâmetros ao driver utilizado.
-- Parametrizar valores em todas as consultas afetadas.
-- Validar separadamente identificadores SQL dinâmicos, como nomes de colunas, utilizando listas permitidas.
-- Testar entradas inesperadas sem executar comandos destrutivos.
-
----
-
-## 5. Transformação 4 — Execução arbitrária de SQL para operações específicas
-
-**Problema:** um endpoint aceita comandos SQL enviados pelo cliente.
-
-**Objetivo:** impedir a execução de instruções arbitrárias.
-
-### Antes
-
-```python
-@app.route("/execute", methods=["POST"])
-def execute_sql():
-    sql = request.json["sql"]
-    result = connection.execute(sql)
-    return jsonify(result.fetchall())
-```
-
-### Depois
-
-```python
-@app.route("/products", methods=["GET"])
-def list_products():
-    products = product_service.list_products()
-    return jsonify(products)
-```
-
-**Cuidados:**
-
-- Remover a capacidade de executar SQL arbitrário.
-- Expor apenas operações necessárias ao domínio.
-- Aplicar autenticação e autorização quando necessário.
-- Documentar a remoção do endpoint inseguro como mudança intencional de contrato.
-- Não preservar comportamentos inseguros apenas por compatibilidade.
-
----
-
-## 6. Transformação 5 — Credenciais hardcoded para configuração externa
-
-**Problema:** credenciais estão diretamente no código.
-
-**Objetivo:** retirar segredos do código-fonte.
-
-### Antes
-
-```python
-SECRET_KEY = "chave-fixa"
-SMTP_PASSWORD = "senha-fixa"
-```
-
-### Depois
+**After (Flask):**
 
 ```python
 import os
-
-SECRET_KEY = os.environ["SECRET_KEY"]
-SMTP_PASSWORD = os.environ["SMTP_PASSWORD"]
+secret = os.environ.get('SECRET_KEY')
+if not secret:
+    raise RuntimeError('SECRET_KEY must be configured')
+app.config['SECRET_KEY'] = secret
+# Development runner is explicitly opt-in; production uses a WSGI server.
 ```
 
-**Cuidados:**
-
-- Não inventar valores para as credenciais.
-- Não registrar segredos em logs ou relatórios.
-- Documentar quais variáveis de ambiente são necessárias.
-- Não versionar arquivos contendo valores reais.
-- Recomendar rotação de credenciais que tenham sido expostas.
-
----
-
-## 7. Transformação 6 — Senhas inseguras para hash apropriado
-
-**Problema:** senhas são armazenadas em texto puro, Base64 ou hash inadequado.
-
-**Objetivo:** utilizar mecanismos apropriados para armazenamento de senhas.
-
-### Antes
-
-```python
-import hashlib
-
-def hash_password(password):
-    return hashlib.md5(password.encode()).hexdigest()
-```
-
-### Depois
-
-```python
-from werkzeug.security import generate_password_hash
-from werkzeug.security import check_password_hash
-
-def hash_password(password):
-    return generate_password_hash(password)
-
-def verify_password(stored_hash, password):
-    return check_password_hash(stored_hash, password)
-```
-
-**Cuidados:**
-
-- Nunca retornar senhas ou hashes nas respostas HTTP.
-- Não registrar senhas em logs.
-- Verificar a compatibilidade com contas já existentes.
-- Planejar migração segura dos hashes antigos.
-- Não presumir que hashes antigos podem ser convertidos diretamente para o novo formato.
-- Solicitar decisão do usuário se a migração exigir redefinição de senhas.
-
----
-
-## 8. Transformação 7 — Endpoint desprotegido para autenticação e autorização
-
-**Problema:** operações sensíveis podem ser acessadas sem verificar identidade e permissões.
-
-**Objetivo:** proteger os recursos conforme as regras do sistema.
-
-### Antes
+**Before (Node):**
 
 ```javascript
-router.delete("/users/:id", async (req, res) => {
-  await userRepository.remove(req.params.id);
-  res.sendStatus(204);
-});
+const smtpPassword = "example-password";
 ```
 
-### Depois
+**After (Node):**
+
+```javascript
+const smtpPassword = process.env.SMTP_PASSWORD;
+if (!smtpPassword) throw new Error("SMTP_PASSWORD is required");
+```
+
+**Verify:** app starts with a test-only environment; missing required config fails clearly; no secrets leak in health endpoints/logs. Document required environment variables without their values. Rotate genuinely exposed credentials through the appropriate provider.
+
+## Transformation 4 — Plaintext/MD5/Base64 passwords -> adaptive password hashing (CRITICAL/HIGH)
+
+**Before (Python):**
+
+```python
+stored_password = password  # or hashlib.md5(password.encode()).hexdigest()
+```
+
+**After (Flask/Werkzeug):**
+
+```python
+from werkzeug.security import generate_password_hash, check_password_hash
+stored_password = generate_password_hash(password)
+assert check_password_hash(stored_password, password)
+```
+
+**Before (Node):**
+
+```javascript
+const stored = Buffer.from(password).toString("base64");
+```
+
+**After (Node, illustrative, using built-in scrypt):**
+
+```javascript
+const { scryptSync, randomBytes, timingSafeEqual } = require("node:crypto");
+const salt = randomBytes(16);
+const digest = scryptSync(password, salt, 64);
+const stored = `${salt.toString("hex")}:${digest.toString("hex")}`;
+// Verify by parsing both parts, recomputing scrypt, and using timingSafeEqual.
+```
+
+**Verify:** new passwords are never stored reversibly or returned by serializers; correct/wrong password tests pass. Plan legacy-hash migration or reset; do not lock out existing users silently. Do not assume the illustrative Node snippet is a complete authentication module.
+
+## Transformation 5 — Missing authentication/authorization -> guarded resource operations (CRITICAL/HIGH)
+
+**Before (Express):**
+
+```javascript
+app.delete("/users/:id", (req, res) => manager.deleteUser(req.params.id, res));
+```
+
+**After (Express):**
 
 ```javascript
 router.delete(
   "/users/:id",
-  authenticate,
-  authorizeAdmin,
+  requireAuthentication,
+  requireAdmin,
   userController.remove,
 );
 ```
 
-**Cuidados:**
-
-- Os middlewares do exemplo são ilustrativos e precisam existir ou ser implementados.
-- Verificar mecanismos de autenticação já disponíveis.
-- Não inventar políticas de acesso.
-- Diferenciar autenticação de autorização.
-- Validar permissões sobre recursos pertencentes a outros usuários.
-- Testar acessos autorizados e não autorizados.
-
----
-
-## 9. Transformação 8 — Operações isoladas para transação
-
-**Problema:** várias operações dependentes podem ser executadas parcialmente.
-
-**Objetivo:** garantir atomicidade e consistência.
-
-### Antes
+**Before (Flask):**
 
 ```python
-create_order(order)
-update_stock(product_id, quantity)
-register_payment(order.id)
+@tasks_bp.delete('/tasks/<int:task_id>')
+def delete_task(task_id):
+    return task_service.delete(task_id)
 ```
 
-### Depois
+**After (Flask, illustrative):**
 
 ```python
-with db.session.begin():
-    create_order(order)
-    update_stock(product_id, quantity)
-    register_payment(order.id)
+@tasks_bp.delete('/tasks/<int:task_id>')
+@login_required
+def delete_task(task_id):
+    return task_controller.delete_owned_task(task_id, current_user.id)
 ```
 
-**Cuidados:**
+**Implementation rule:** authenticate through a verified session or signed token, then authorize role **and ownership** inside the relevant flow. Do not invent token verification or trust user IDs supplied in the request. A predictable fake token is not authentication.
 
-- Adaptar o gerenciamento transacional ao ORM ou driver.
-- Confirmar que todas as operações relevantes participam da mesma transação.
-- Verificar o comportamento de rollback.
-- Considerar concorrência em atualizações de estoque.
-- Não presumir que operações em serviços externos podem participar da transação do banco.
-- Para pagamentos externos, avaliar mecanismos apropriados de consistência e compensação.
+**Verify:** anonymous access rejected (401), authenticated-but-forbidden access rejected (403), authorized operation succeeds; security contract changes are documented. Do not add dummy guards solely to satisfy folder structure.
 
----
+### Authentication and legacy-data compatibility gate
 
-## 10. Transformação 9 — N+1 Query para carregamento eficiente
+When an approved refactoring changes authentication, authorization, password storage, or access to existing resources:
 
-**Problema:** a aplicação executa consultas adicionais para cada registro recuperado.
+1. Identify legitimate user flows and endpoint contracts that must remain functional after the security changes.
+2. Define how authorized test users and required roles will be provisioned using isolated fixtures or test-only configuration. Never introduce hardcoded production credentials or authentication bypasses.
+3. Assess existing credential formats and legacy data before changing password verification or storage. Choose a safe migration, rehash-on-login, or password-reset strategy as appropriate; do not silently lock out existing users.
+4. Document any required migration, compatibility limitation, or intentional contract change before implementation. Destructive migration requires explicit approval and a recovery plan.
+5. Verify both negative and positive paths: anonymous access is rejected, insufficient permissions are rejected, and valid authenticated users can complete the permitted operations. Test valid and invalid login when applicable.
+6. Do not mark authentication or authorization changes as fully resolved based only on 401/403 responses. If valid-user flows or legacy compatibility cannot be verified, record the limitation and report the finding as partial or unverified.
 
-**Objetivo:** reduzir consultas repetitivas.
+Apply this gate only when relevant to the audited project and within the approved Phase 2 plan. If the plan lacks essential migration, test-user provisioning, or compatibility decisions, request clarification or renewed approval before implementing the affected changes.
 
-### Antes
+## Transformation 6 — Fat route/controller or God Class -> MVC + service + repository (HIGH)
+
+**Before (Express):**
+
+```javascript
+app.post("/orders", (req, res) => {
+  // parse HTTP, calculate total, execute SQL, and build response here
+});
+```
+
+**After (Express, abbreviated):**
+
+```javascript
+// routes/orders.js
+router.post("/orders", orderController.create);
+// controllers/order-controller.js
+async function create(req, res, next) {
+  try {
+    res.status(201).json(await orderService.create(req.body, req.user));
+  } catch (err) {
+    next(err);
+  }
+}
+// services/order-service.js
+async function create(input, actor) {
+  const validated = validateOrder(input);
+  return orderRepository.createForUser(validated, actor.id);
+}
+// repositories/order-repository.js
+// Implements parameterized SQL; no HTTP request/response objects.
+```
+
+**Verify:** routes contain HTTP binding only; controllers orchestrate; services own business decisions; repositories own queries/transactions. Trace actual imports/calls rather than checking directory names. In partially organized projects, move only misplaced logic.
+
+## Transformation 7 — Multi-write checkout/stock update -> atomic transaction (MEDIUM/HIGH)
+
+**Before (Python):**
 
 ```python
-users = User.query.all()
-
-for user in users:
-    print(user.orders)
+insert_order(conn, order)
+conn.commit()
+decrease_stock(conn, items)
+conn.commit()
 ```
 
-### Depois
-
-```python
-from sqlalchemy.orm import selectinload
-
-users = (
-    db.session.query(User)
-    .options(selectinload(User.orders))
-    .all()
-)
-
-for user in users:
-    print(user.orders)
-```
-
-**Cuidados:**
-
-- Verificar a versão do ORM.
-- Avaliar JOIN, eager loading ou consultas em lote.
-- Confirmar que a alteração reduz consultas.
-- Não carregar dados desnecessários.
-- Medir desempenho quando possível.
-
----
-
-## 11. Transformação 10 — Tratamento genérico para erros específicos
-
-**Problema:** exceções são ignoradas ou tratadas de maneira genérica.
-
-**Objetivo:** melhorar diagnóstico e consistência das respostas.
-
-### Antes
+**After (Python sqlite3, illustrative):**
 
 ```python
 try:
-    save_user(data)
-except:
-    return {"error": "Erro"}, 200
+    conn.execute('BEGIN IMMEDIATE')
+    insert_order(conn, order)
+    decrease_stock_conditionally(conn, items)  # e.g. UPDATE ... WHERE stock >= qty
+    conn.commit()
+except Exception:
+    conn.rollback()
+    raise
 ```
 
-### Depois
+**Node rule:** sqlite3 callback APIs require an explicit sequential transaction on the **same connection**; do not assume `BEGIN`/`COMMIT` around concurrently scheduled callbacks guarantees atomicity. Await or serialize each operation; rollback on error. External payment gateway calls cannot be rolled back by SQLite: use idempotency and explicit failure/compensation handling.
+
+**Verify:** simulate an intermediate failure; no partial DB writes remain. For stock, test insufficient stock and concurrency where feasible.
+
+## Transformation 8 — N+1 queries -> join/eager load/aggregation (MEDIUM)
+
+**Before (Flask-SQLAlchemy):**
 
 ```python
-try:
-    save_user(data)
-except DatabaseError:
-    logger.exception("Falha ao salvar usuário")
-    return {"error": "Erro interno"}, 500
+tasks = Task.query.all()
+for task in tasks:
+    user = User.query.get(task.user_id)
 ```
 
-**Cuidados:**
+**After (SQLAlchemy 2.x):**
 
-- Importar ou definir os tipos reais de exceção.
-- Não retornar sucesso em caso de falha.
-- Evitar expor detalhes internos.
-- Centralizar o tratamento quando apropriado.
-- Preservar respostas existentes que estejam corretas.
+```python
+from sqlalchemy import select
+from sqlalchemy.orm import joinedload
+tasks = db.session.scalars(select(Task).options(joinedload(Task.user))).all()
+```
 
----
+**Before (SQL report):**
 
-## 12. Transformação 11 — Lógica duplicada para função reutilizável
+```python
+for user in users:
+    count = Task.query.filter_by(user_id=user.id).count()
+```
 
-**Problema:** a mesma regra aparece em vários lugares.
+**After (SQL aggregation):**
 
-**Objetivo:** centralizar o comportamento compartilhado.
+```sql
+SELECT user_id, COUNT(*) AS task_count FROM tasks GROUP BY user_id;
+```
 
-### Antes
+**Verify:** same output for empty/small fixtures; query count does not grow linearly with result count. Adapt relationship names and SQL dialect.
+
+## Transformation 9 — Inconsistent validation -> shared request schema (MEDIUM)
+
+**Before (Python):**
+
+```python
+# create checks quantity > 0; update assigns quantity without checks
+product.quantity = request.json['quantity']
+```
+
+**After (Python):**
+
+```python
+def validate_quantity(value):
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError('quantity must be a non-negative integer')
+    return value
+# Both create and update call the same validator.
+```
+
+**Verify:** create and update reject equivalent invalid values with expected 4xx responses; partial updates remain supported if previously supported.
+
+## Transformation 10 — Swallowed errors -> centralized HTTP error handling (MEDIUM/LOW)
+
+**Before (Express):**
 
 ```javascript
-function calculateCartTotal(items) {
-  return items.reduce((sum, item) => {
-    return sum + item.price * item.quantity;
-  }, 0);
-}
-
-function calculateOrderTotal(items) {
-  return items.reduce((sum, item) => {
-    return sum + item.price * item.quantity;
-  }, 0);
-}
+db.run(sql, params, (err) => res.json({ ok: true }));
 ```
 
-### Depois
+**After (Express):**
 
 ```javascript
-function calculateTotal(items) {
-  return items.reduce((sum, item) => {
-    return sum + item.price * item.quantity;
-  }, 0);
-}
+db.run(sql, params, function (err) {
+  if (err) return next(err);
+  res.json({ ok: true });
+});
+// Last middleware:
+app.use((err, req, res, next) => {
+  console.error("Request failed", { message: err.message });
+  res.status(500).json({ error: "Internal server error" });
+});
 ```
 
-**Cuidados:**
+**Verify:** simulated DB error returns a non-success status; response does not expose SQL, secrets, stack traces, or sensitive data. Preserve known domain-error statuses.
 
-- Confirmar que as regras são realmente equivalentes.
-- Não unificar comportamentos que possuem diferenças de negócio.
-- Atualizar os pontos de chamada.
-- Executar testes de regressão.
+## Transformation 11 — Deprecated/legacy API -> documented supported API (LOW/MEDIUM)
 
----
-
-## 13. Transformação 12 — API deprecated para alternativa suportada
-
-**Problema:** a aplicação utiliza uma API oficialmente marcada como deprecated.
-
-**Objetivo:** substituir a API por uma alternativa compatível.
-
-### Antes
-
-Exemplo para SQLAlchemy 2.x:
+**Before (Flask-SQLAlchemy / SQLAlchemy 2.x):**
 
 ```python
 user = User.query.get(user_id)
 ```
 
-### Depois
+**After:**
 
 ```python
 user = db.session.get(User, user_id)
 ```
 
-**Cuidados:**
+**Verify:** installed ORM version supports replacement, lookup behavior remains equivalent, and targeted tests pass. Distinguish directly used deprecated APIs from deprecated transitive dependencies; do not upgrade packages wholesale merely to eliminate warnings.
 
-- Confirmar as versões de Flask-SQLAlchemy e SQLAlchemy.
-- Consultar a documentação oficial da versão utilizada.
-- Verificar diferenças de comportamento.
-- Atualizar os testes relacionados.
-- Não substituir APIs apenas porque parecem antigas.
-- Não modificar dependências sem avaliar compatibilidade.
+## Transformation 12 — Magic numbers/duplication -> named policy and reusable logic (LOW)
 
----
+**Before (Python):**
 
-## 14. Como escolher as transformações
-
-A Skill não deve aplicar todas as transformações indiscriminadamente.
-
-Para cada finding aprovado:
-
-1. Identificar o problema e sua localização.
-2. Consultar a transformação correspondente.
-3. Verificar se o exemplo é compatível com a tecnologia.
-4. Identificar dependências entre alterações.
-5. Planejar uma mudança pequena e verificável.
-6. Implementar a alteração.
-7. Executar verificações relevantes.
-8. Registrar o resultado.
-
-## 15. Ordem sugerida de execução
-
-A ordem deve ser definida conforme os findings e o contexto do projeto.
-
-Como referência:
-
-1. Registrar o comportamento atual e preparar verificações.
-2. Corrigir vulnerabilidades críticas aprovadas.
-3. Organizar configurações e credenciais.
-4. Separar responsabilidades arquiteturais.
-5. Isolar regras de negócio e persistência quando necessário.
-6. Corrigir problemas de transações e concorrência.
-7. Melhorar validações e tratamento de erros.
-8. Corrigir problemas de desempenho.
-9. Atualizar APIs deprecated confirmadas.
-10. Melhorar legibilidade e remover duplicações.
-11. Executar validação final.
-
-Se uma alteração crítica exigir uma decisão de negócio desconhecida, solicitar esclarecimento antes de executá-la.
-
----
-
-## 16. Plano arquitetural e gate de conformidade
-
-Antes da primeira alteração, o agente deve consultar a matriz de implementação proposta no relatório de auditoria da Fase 2 e verificar se ela está completa e se sua implementação foi explicitamente autorizada pelo usuário.
-
-Se a matriz já estiver completa e aprovada, utilize-a como referência para a refatoração, sem criar um plano alternativo ou solicitar uma segunda autorização.
-
-Se estiver incompleta ou exigir mudanças materiais, complemente ou revise a proposta no relatório e solicite autorização explícita antes de modificar o código.
-
-A matriz deve seguir a estrutura abaixo:
-
-| Componente atual | Responsabilidade atual | Componente futuro    | Camada   | Finding relacionado | Critério de aceite      |
-| ---------------- | ---------------------- | -------------------- | -------- | ------------------- | ----------------------- |
-| [arquivo/função] | [responsabilidade]     | [arquivo/componente] | [camada] | [F-xxx]             | [evidência verificável] |
-
-A matriz deve incluir componentes preservados e justificar cada camada opcional que não será criada. O agente deve verificá-la após cada etapa e ao final.
-
-O plano aprovado é um contrato de implementação. Não é permitido trocar a arquitetura por uma solução menor apenas porque ela corrige os riscos com menos alterações. Se o plano se mostrar inadequado, o agente deve parar, explicar a divergência e solicitar nova autorização.
-
-### Verificação obrigatória da implementação arquitetural
-
-Após implementar as alterações, o agente deve comparar cada componente previsto no plano aprovado com a implementação real.
-
-Para isso, deve produzir uma matriz de conformidade:
-
-| Componente previsto | Camada   | Arquivo implementado | Responsabilidade verificada | Integração verificada | Evidência                    | Status                        |
-| ------------------- | -------- | -------------------- | --------------------------- | --------------------- | ---------------------------- | ----------------------------- |
-| [componente]        | [camada] | [arquivo real]       | [sim/não]                   | [sim/não]             | [teste, inspeção ou comando] | [APROVADO/REPROVADO/PENDENTE] |
-
-Regras obrigatórias:
-
-1. Verificar todos os componentes e camadas previstos no plano aprovado.
-2. Confirmar que cada componente existe e desempenha a responsabilidade planejada.
-3. Confirmar que os componentes estão integrados ao fluxo real da aplicação.
-4. Verificar as dependências entre as camadas e identificar acoplamentos proibidos pelo plano.
-5. Não considerar a simples criação de arquivos, classes ou diretórios como evidência suficiente de implementação arquitetural.
-6. Não considerar uma camada implementada se seus componentes não forem utilizados pelo fluxo correspondente da aplicação.
-7. Registrar evidências reais, indicando arquivos, funções, testes ou comandos utilizados na verificação.
-8. Classificar como `REPROVADO` qualquer critério cuja implementação comprovadamente não corresponda ao plano aprovado.
-9. Classificar como `PENDENTE` qualquer critério que não tenha sido possível verificar, informando o motivo.
-10. Não declarar a refatoração totalmente concluída enquanto houver critérios arquiteturais `REPROVADO` ou `PENDENTE`. Caso não seja possível corrigir ou validar todos os critérios, registrar as limitações e seguir as regras de conclusão parcial definidas no `SKILL.md`.
-
-A matriz de conformidade deve ser incluída no relatório final da Fase 3.
-
-### Verificação individual dos componentes aprovados
-
-A matriz de conformidade deve conter uma linha para cada componente ou arquivo explicitamente previsto no plano aprovado, mesmo quando a implementação agrupar responsabilidades em módulos compartilhados.
-
-Não é permitido substituir a verificação individual por linhas genéricas como `Services`, `Repositories` ou `Controllers`.
-
-Para cada componente previsto, registre:
-
-- o arquivo efetivamente implementado;
-- a responsabilidade exercida;
-- a integração no fluxo real da aplicação;
-- a evidência concreta de funcionamento;
-- a classificação `APROVADO`, `REPROVADO` ou `PENDENTE`.
-
-Quando um componente previsto não existir, registrar essa ausência. Se outro componente assumir sua responsabilidade, documentar a substituição e avaliar se representa alteração material do plano aprovado.
-
-Alterações materiais exigem nova autorização explícita antes de sua implementação. Não classificar como `APROVADO` uma substituição material não autorizada.
-
-A conclusão da Fase 3 somente poderá ser `CONCLUIDA` quando todos os componentes obrigatórios do plano aprovado estiverem implementados e verificados, ou quando eventuais substituições materiais tiverem sido explicitamente autorizadas e validadas.
-
-### Dependências entre camadas
-
-Como referência, o fluxo pode ser:
-
-```text
-Routes/Views -> Controllers -> Services -> Repositories -> Database
-Models/Domain podem ser usados por Services e Repositories conforme a tecnologia
+```python
+if amount > 500: discount = amount * 0.1
 ```
 
-O fluxo real pode variar, mas a exceção deve ser justificada. A validação deve detectar Controller acessando SQL ou conexão, Route/View contendo regra de negócio, Service dependendo de objetos HTTP, Repository construindo respostas HTTP, Model acumulando persistência e orquestração sem justificativa e dependências circulares.
+**After (Python):**
 
-Corrigir apenas SQL, autenticação ou organização de funções não comprova conformidade arquitetural.
+```python
+DISCOUNT_THRESHOLD = 500
+DISCOUNT_RATE = 0.10
+if amount > DISCOUNT_THRESHOLD:
+    discount = amount * DISCOUNT_RATE
+```
 
-## 17. Rastreabilidade e classificação dos findings
+**Verify:** boundary values produce identical outputs; extract only duplicated rules that are in the approved scope. Do not prioritize cosmetic edits over security and MVC.
 
-Para cada finding, registrar a alteração e os arquivos envolvidos, a camada responsável, o comando/teste/inspeção que comprova o resultado e a classificação final: `corrigido`, `parcialmente corrigido` ou `pendente`.
+## Final Phase 3 verification gate
 
-Um finding arquitetural só pode ser `corrigido` quando a responsabilidade estiver na camada planejada e a dependência entre camadas tiver sido verificada. Uma correção de comportamento sem a separação aprovada deve ser `parcialmente corrigido`.
+- [ ] Every changed behavior maps to approved finding(s); unapproved scope is deferred.
+- [ ] Real MVC boundaries verified by imports and call paths; no direct SQL in controllers or business logic in routes.
+- [ ] Config externalized; no secrets in code, HTTP responses, or logs.
+- [ ] Application syntax/import/build checks actually executed and results recorded.
+- [ ] Application boots using safe test configuration and disposable data.
+- [ ] All inventoried endpoints are exercised where feasible; record method/path/status and why any were not tested.
+- [ ] Authentication and authorization changes verified with positive and negative flows, including valid test-user provisioning, permitted operations, denied access, and legacy credential compatibility when applicable.
+- [ ] Transaction failure/rollback tested when changed; legacy data migration caveats recorded.
+- [ ] Reproducible regression tests were added or updated when applicable, with safe fixtures/setup and rerunnable commands recorded.
+- [ ] Audit report remains an original Phase 2 snapshot; Phase 3 results separately mark resolved/partial/deferred/unverified.
+- [ ] Final status is `CONCLUIDA`, `PARCIALMENTE_CONCLUIDA`, or `FALHOU` based on evidence, not optimism.
+- [ ] Validation passed before any commit was considered.
+- [ ] Relevant refactoring, regression tests, and documentation were staged explicitly and isolated from secrets, databases, generated files, and unrelated modifications.
+- [ ] The staged diff was fully reviewed; unsafe or unisolatable changes produced no commit.
+- [ ] If committed, the full commit hash and exact message are included in the report. No push or remote operation was performed.
 
-## 18. Critérios de aceite separados
+## Completion output (Brazilian Portuguese)
 
-O plano e o relatório final devem separar:
-
-- **Funcionais:** endpoints, contratos, regras de negócio e regressões;
-- **Segurança:** autenticação, autorização, segredos, validação, SQL e dados sensíveis;
-- **Arquiteturais:** camadas, responsabilidades, dependências, ausência de acoplamentos proibidos e testes isolados quando aplicável.
-
-Todos os critérios devem ter resultado real: aprovado, reprovado ou pendente, com evidência.
-
-Se um problema não possuir exemplo específico neste documento, a Skill poderá propor uma solução fundamentada nas diretrizes MVC e nas convenções da tecnologia.
-
-Não inventar soluções sem analisar o código real.
-
----
-
-## 19. Validação obrigatória após a refatoração
-
-A Skill deve verificar o funcionamento da aplicação após as mudanças.
-
-### Inicialização
-
-- Verificar dependências.
-- Executar o comando de inicialização apropriado.
-- Identificar erros de importação ou configuração.
-- Confirmar se a aplicação inicia corretamente.
-
-### Testes
-
-- Executar os testes automatizados existentes.
-- Registrar testes aprovados e falhas.
-- Não inventar resultados.
-- Informar quando testes não estiverem disponíveis.
-
-### Endpoints
-
-Verificar os endpoints relevantes, considerando:
-
-- Método HTTP.
-- Caminho da rota.
-- Código de status.
-- Estrutura da resposta.
-- Validação de entrada.
-- Tratamento de erros.
-- Autenticação e autorização.
-- Persistência dos dados, quando aplicável.
-
-### Registro
-
-Ao final, apresentar:
-
-- Arquivos criados.
-- Arquivos modificados.
-- Findings corrigidos.
-- Alterações de comportamento.
-- Comandos executados.
-- Resultados dos testes.
-- Endpoints validados.
-- Problemas pendentes.
-- Limitações da validação.
-- Plano arquitetural aprovado e arquitetura efetivamente implementada.
-- Diferenças entre o plano e a implementação, com autorização correspondente.
-- Critérios funcionais, de segurança e arquiteturais, separados e evidenciados.
-- Classificação final de cada finding como corrigido, parcialmente corrigido ou pendente.
-
-**Nunca declarar sucesso sem evidências das verificações realizadas.**
-
-### Suficiência das evidências de validação
-
-Cada critério de aceite deve ser avaliado integralmente, com evidências concretas e compatíveis com o comportamento que pretende comprovar.
-
-Não classificar um critério como `APROVADO` quando apenas parte de suas verificações tiver sido executada.
-
-Regras obrigatórias:
-
-- Critérios compostos devem ser divididos em verificações individuais. Por exemplo, CRUD exige verificar criação, leitura, atualização e exclusão.
-- Testes de importação e compilação comprovam apenas aspectos de inicialização e sintaxe; não comprovam funcionamento dos casos de uso, isolamento transacional ou conformidade arquitetural.
-- A presença de um arquivo, classe ou função não comprova sua integração ao fluxo real da aplicação.
-- Cada evidência deve identificar o teste, comando, inspeção ou comportamento efetivamente verificado e seu resultado.
-- Verificações não executadas devem receber `PENDENTE`, nunca `APROVADO`.
-- Verificações executadas que não atendam ao resultado esperado devem receber `REPROVADO`.
-- Um critério composto somente poderá ser `APROVADO` quando todas as suas verificações obrigatórias forem aprovadas.
-
-Se houver critérios obrigatórios pendentes ou reprovados, não declarar a Fase 3 como `CONCLUIDA`. Registrar as limitações e aplicar as regras de conclusão parcial ou incompleta previstas na Skill.
-
----
-
-## 20. Resultado esperado
-
-Após executar as transformações aprovadas, a Skill deverá entregar:
-
-1. Código organizado em uma arquitetura baseada em MVC.
-2. Separação adequada de responsabilidades.
-3. Correções dos findings aprovados.
-4. Preservação das funcionalidades sempre que possível.
-5. Registro das mudanças de contrato inevitáveis.
-6. Aplicação inicializando corretamente, quando o ambiente permitir.
-7. Endpoints relevantes verificados.
-8. Relatório final de alterações e validações.
-9. Relatório de auditoria atualizado com a arquitetura implementada, testes reais, limitações, diferenças em relação ao plano e status final de cada finding.
-
-A Skill não deve considerar a refatoração totalmente validada se não conseguir executar as verificações necessárias. Nesse caso, deve informar claramente o que ficou pendente.
+Report: approved scope, before/after directory summary, finding IDs addressed, exact validation commands/results, reproducible regression test commands/results when applicable, endpoint coverage, known regressions, remaining risks, commit status, full commit hash and exact commit message if created, and a statement that no push was performed. Never commit after failed validation or unsafe/unisolatable changes.

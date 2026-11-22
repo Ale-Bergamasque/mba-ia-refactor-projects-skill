@@ -1,261 +1,97 @@
-# Referência: Análise de Projetos
+# Project Analysis Reference
 
-## 1. Objetivo
+## Purpose
 
-Orientar a análise inicial de qualquer codebase, identificando sua linguagem, framework, dependências, banco de dados, domínio e arquitetura atual.
+Guide Phase 1 of `refactor-arch` using read-only, evidence-based inspection. Work with the technology and architecture actually present. Never assume a particular project name, language, framework, or directory layout.
 
-A análise deve ser baseada em evidências encontradas nos arquivos do projeto, sem presumir tecnologias ou estruturas.
+## Inspection budget and scope
 
-## 2. Identificação da linguagem de programação
-
-Examine os arquivos e suas extensões para identificar as linguagens utilizadas.
+1. Resolve the current project root from the working directory and its nearest relevant manifest/entry point. Do not inspect sibling applications by default.
+2. Inspect the shallow source tree and primary manifests first. Then read only entry points, route registrations, domain modules, database setup, configuration, and test definitions necessary to understand execution and contracts.
+3. Exclude `.git/`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`, `.pytest_cache/`, `dist/`, `build/`, `coverage/`, generated assets, vendor folders, binary databases, and lockfile internals unless needed to verify a specific dependency claim.
+4. Avoid recursive full-file dumps. Prefer filenames, targeted searches, and bounded source ranges. Reuse already collected evidence in Phase 2.
+5. Phase 1 must not change application files, install packages, launch migrations, write test data, or invoke destructive commands.
 
-Utilize como referência:
+## Stack detection: evidence hierarchy
 
-| Arquivo ou extensão | Linguagem provável |
-| ------------------- | ------------------ |
-| .py                 | Python             |
-| .js, .mjs, .cjs     | JavaScript         |
-| .ts, .tsx           | TypeScript         |
-| .java               | Java               |
-| .php                | PHP                |
-| .rb                 | Ruby               |
-| .go                 | Go                 |
-| .cs                 | C#                 |
-| .rs                 | Rust               |
+Use this order: manifest and lockfile declarations; imports and entry-point setup; runtime command/configuration; installed version output only when safely available. Report a version only when directly evidenced. Distinguish declared from installed versions.
 
-### Regras
+| Signal                                                 | Likely interpretation | Verification                                   |
+| ------------------------------------------------------ | --------------------- | ---------------------------------------------- |
+| `requirements.txt`, `pyproject.toml`, `Pipfile`        | Python                | Check imports and entry points                 |
+| `from flask import ...`, `Flask(__name__)`, blueprints | Flask                 | Verify manifest/version if present             |
+| `django` settings and URL config                       | Django                | Verify manifest and actual routing             |
+| `fastapi`, `APIRouter`                                 | FastAPI               | Verify manifest and entry point                |
+| `package.json` and `.js`/`.ts` sources                 | Node.js/TypeScript    | Inspect scripts and dependencies               |
+| `express()`, `express.Router()`                        | Express               | Verify `package.json` and route mounting       |
+| `@nestjs/*`                                            | NestJS                | Inspect modules/controllers                    |
+| `pom.xml`, `build.gradle`, `.java`                     | Java                  | Inspect framework annotations and dependencies |
+| Spring Boot annotations                                | Spring Boot           | Verify build manifest and boot class           |
 
-- Examine os arquivos de configuração e dependências para confirmar a linguagem.
-- Considere que um projeto pode utilizar mais de uma linguagem.
-- Identifique a linguagem predominante na aplicação.
-- Identifique versões quando houver evidências, como arquivos de configuração ou declarações de runtime.
-- Não determine a linguagem apenas pelo nome do projeto.
+This table is illustrative, not an exhaustive list or a requirement to force one of these stacks.
 
-## 3. Identificação do framework
+## Database and persistence detection
 
-Examine os arquivos de dependências e configuração para identificar frameworks e bibliotecas principais.
+Look for connection configuration, ORM initialization, migrations, schema definitions, and SQL usage. Examples: `sqlite3`, `SQLAlchemy`/`Flask-SQLAlchemy`, `sequelize`, `prisma`, `knex`, `pg`, `mysql`, `mongoose`, JDBC/JPA. Distinguish database engine from ORM and distinguish in-memory, local-file, and externally hosted databases when supported. Never expose connection strings, passwords, tokens, or private keys.
 
-Exemplos de evidências:
+## Domain and architecture mapping
 
-| Tecnologia     | Arquivos ou dependências indicativas          |
-| -------------- | --------------------------------------------- |
-| Python         | requirements.txt, pyproject.toml, Pipfile     |
-| Flask          | Dependência flask                             |
-| Django         | Dependência django                            |
-| FastAPI        | Dependência fastapi                           |
-| Node.js        | package.json                                  |
-| Express        | Dependência express                           |
-| NestJS         | Dependência @nestjs/core                      |
-| React          | Dependência react                             |
-| Java / Spring  | pom.xml, build.gradle e dependências Spring   |
-| PHP / Laravel  | composer.json e dependência laravel/framework |
-| Ruby / Rails   | Gemfile e dependência rails                   |
-| Go             | go.mod e dependências importadas              |
-| .NET / ASP.NET | Arquivos .csproj e referências ASP.NET        |
-| Rust           | Cargo.toml e dependências correspondentes     |
+Derive the application domain from routes, data entities, and business workflows, not solely the repository name. Map the actual call chain:
 
-### Regras
+`HTTP route/view -> controller or handler -> service/business logic -> repository/ORM/SQL -> database`
 
-- Diferencie linguagem de framework e runtime.
-- Não confunda bibliotecas auxiliares com frameworks principais.
-- Identifique versões quando disponíveis.
-- Se não houver evidências suficientes, informe que o framework não foi identificado.
+For each layer, record whether it exists, is mixed with another layer, or is absent. Do not treat directory names alone as evidence of correct MVC separation. Identify the entry point/composition root, cross-cutting middleware, configuration, authentication/authorization, error handling, and external integrations.
 
-## 4. Identificação de dependências
+A partially organized project should be described as such. Do not recommend recreating functioning layers just to satisfy a folder template.
 
-Examine os arquivos de gerenciamento de dependências.
+## Endpoint and behavior inventory
 
-Exemplos:
+Collect a compact baseline table for each endpoint discovered:
 
-- Python: requirements.txt, pyproject.toml e Pipfile.
-- JavaScript/Node.js: package.json e arquivos de lock.
-- Java: pom.xml e build.gradle.
-- PHP: composer.json.
-- Ruby: Gemfile.
-- Go: go.mod.
-- Rust: Cargo.toml.
-- .NET: arquivos .csproj.
+| Field            | Description                                                        |
+| ---------------- | ------------------------------------------------------------------ |
+| Method + path    | Include router/blueprint prefixes and dynamic path parameters      |
+| Handler location | Relative source file and relevant line(s)                          |
+| Authentication   | Explicitly enforced, apparently absent, or unknown                 |
+| Request          | Known required body/query/path fields; otherwise unknown           |
+| Response         | Known status and response shape from code/tests; otherwise unknown |
+| Dependencies     | Database, services, external systems, and side effects             |
 
-Identifique:
+Account for dynamically registered routes and middleware when possible. Never claim that an endpoint was exercised in Phase 1 merely because its implementation was read. Mark any unverified behavior as inferred or unknown. Preserve this inventory for Phase 3 baseline and regression checks.
 
-1. Dependências principais.
-2. Bibliotecas relacionadas ao banco de dados.
-3. Bibliotecas de autenticação e segurança.
-4. Ferramentas de testes.
-5. Dependências relevantes para a arquitetura.
+## Counting analyzed files
 
-Não é necessário listar todas as dependências. Priorize as que ajudam a compreender o funcionamento e a estrutura da aplicação.
+Count unique application source files actually inspected for analysis, not all files found in the tree. State the counting scope and separately mention manifests/config/tests if inspected. Do not count ignored generated or dependency files. If a complete source count is needed, report discovered source count separately from inspected count.
 
-## 5. Identificação do banco de dados
+## Testing and startup discovery
 
-Investigue possíveis tecnologias de armazenamento examinando:
+Identify existing startup and test commands from project documentation and manifests, for example `flask --app ... run`, `python app.py`, `npm start`, `npm test`, `pytest`, or build scripts. These are examples only: do not run guessed commands, and do not assert a command works until executed in Phase 3. Identify safe disposable database/fixture options and likely environmental prerequisites without exposing secrets.
 
-- Arquivos de configuração.
-- Variáveis de ambiente.
-- Dependências de drivers e ORMs.
-- Arquivos de conexão.
-- Migrations e schemas.
-- Scripts SQL.
-- Modelos de dados.
+## Phase 1 output contract
 
-Exemplos de evidências:
+Print a concise summary in this shape, in Brazilian Portuguese for explanatory values while preserving technical identifiers:
 
-| Tecnologia | Indícios              |
-| ---------- | --------------------- |
-| PostgreSQL | psycopg, pg, Npgsql   |
-| MySQL      | mysqlclient, mysql2   |
-| SQLite     | Arquivos .db, sqlite3 |
-| MongoDB    | pymongo, mongoose     |
-| Redis      | redis, ioredis        |
+```text
+================================
+PHASE 1: PROJECT ANALYSIS
+================================
+Project root: <relative or absolute path>
+Language: <detected; evidence path>
+Framework: <name and evidenced version, or unknown>
+Database / ORM: <detected; evidence path>
+Dependencies: <key direct dependencies>
+Domain: <evidence-based summary>
+Architecture: <current layout and boundary issues>
+Entry point: <file / command if evidenced>
+Source files: <N inspected; M discovered if known>
+Endpoints: <N identified; details in compact inventory>
+Tests / startup: <known commands or unknown>
+Unknowns: <important verification gaps>
+================================
+```
 
-### Regras
+Follow with a concise endpoint inventory and a layer map. Cite paths and source lines for material claims where practical. Phase 1 must not include unsupported findings, fabricated versions, or an assertion that the application boots successfully.
 
-- Diferencie dependência instalada de banco efetivamente utilizado.
-- Procure confirmar a tecnologia através das configurações e conexões.
-- Identifique as principais entidades ou tabelas quando possível.
-- Nunca exponha valores de credenciais ou segredos encontrados nos arquivos.
-- Se não houver evidências suficientes, informe que o banco de dados não foi identificado.
-- Não execute comandos destrutivos para investigar o banco.
+## Handoff to Phase 2
 
-## 6. Identificação do domínio da aplicação
-
-O domínio representa o problema de negócio que o sistema resolve.
-
-Investigue:
-
-- README e documentação.
-- Nomes de módulos e diretórios.
-- Rotas e endpoints.
-- Modelos e entidades.
-- Serviços e regras de negócio.
-- Nomes de tabelas e campos.
-
-Exemplos:
-
-- E-commerce: produtos, usuários, pedidos e pagamentos.
-- Task Manager: tarefas, usuários, projetos e status.
-- LMS: cursos, alunos, matrículas e checkout.
-
-Apresente uma descrição curta do propósito da aplicação e suas principais funcionalidades.
-
-Não deduza funcionalidades que não tenham evidências no código.
-
-## 7. Mapeamento da arquitetura atual
-
-Examine a organização dos diretórios e identifique onde estão as principais responsabilidades.
-
-Procure por:
-
-| Responsabilidade    | Possíveis localizações                 |
-| ------------------- | -------------------------------------- |
-| Modelos e entidades | models/, entities/, domain/            |
-| Rotas e endpoints   | routes/, routers/, endpoints/, views/  |
-| Controllers         | controllers/, handlers/                |
-| Regras de negócio   | services/, usecases/, domain/          |
-| Acesso a dados      | repositories/, database/, persistence/ |
-| Configurações       | config/, settings/                     |
-| Middlewares         | middlewares/, middleware/              |
-| Tratamento de erros | errors/, exceptions/, handlers/        |
-| Ponto de entrada    | app.py, main.py, server.js, index.js   |
-
-### Regras de análise
-
-1. Identifique a localização das responsabilidades.
-2. Verifique se existem separações reais entre as camadas.
-3. Investigue se arquivos concentram responsabilidades excessivas.
-4. Identifique dependências entre módulos.
-5. Verifique se regras de negócio estão misturadas com rotas ou acesso a dados.
-6. Identifique pontos de entrada e inicialização da aplicação.
-7. Observe se existe uma organização arquitetural definida ou apenas separação de pastas.
-
-### Classificação da arquitetura
-
-Descreva a arquitetura encontrada utilizando categorias como:
-
-- Monolítica sem separação clara de responsabilidades.
-- Parcialmente organizada em camadas.
-- MVC.
-- Arquitetura em camadas.
-- Modular.
-- Outra arquitetura identificada.
-
-A classificação deve considerar o comportamento e as responsabilidades do código, não somente os nomes dos diretórios.
-
-## 8. Estratégia de inspeção dos arquivos
-
-Para evitar análises incompletas ou desperdício de recursos:
-
-1. Comece pela estrutura de diretórios.
-2. Leia os arquivos de configuração e dependências.
-3. Identifique os pontos de entrada.
-4. Examine rotas, controllers, models e serviços.
-5. Investigue os módulos responsáveis por persistência e regras de negócio.
-6. Amplie a inspeção quando encontrar indícios de problemas ou dependências importantes.
-
-### Arquivos que devem ser ignorados na contagem de código-fonte
-
-Não contabilize como arquivos-fonte analisados:
-
-- node_modules/
-- .venv/
-- venv/
-- **pycache**/
-- .git/
-- dist/
-- build/
-- Diretórios de dependências externas.
-
-Arquivos gerados automaticamente também devem ser excluídos quando não forem relevantes para a análise.
-
-Informe separadamente limitações de acesso ou arquivos que não puderam ser inspecionados.
-
-## 9. Formato da saída da Fase 1
-
-Apresente os resultados utilizando a seguinte estrutura:
-
-### PROJECT ANALYSIS
-
-**Language:** Linguagem identificada e versão.
-
-**Framework:** Framework identificado e versão.
-
-**Dependencies:** Principais dependências.
-
-**Database:** Banco de dados identificado ou não identificado.
-
-**Domain:** Descrição do domínio da aplicação.
-
-**Architecture:** Classificação e justificativa da arquitetura atual.
-
-**Entry Points:** Principais arquivos de inicialização.
-
-**Source Files:** Quantidade de arquivos-fonte analisados.
-
-### Architecture Overview
-
-Descreva resumidamente:
-
-- Como o projeto está organizado.
-- Onde estão as principais responsabilidades.
-- Quais separações de camadas existem.
-- Quais problemas estruturais aparentes merecem investigação na Fase 2.
-
-### Analysis Limitations
-
-Informe arquivos inacessíveis, informações não identificadas e limitações encontradas.
-
-## 10. Princípio de neutralidade tecnológica
-
-As heurísticas apresentadas são exemplos, não uma lista fechada de tecnologias suportadas.
-
-A análise deve:
-
-- Adaptar-se à linguagem e ao framework encontrados.
-- Consultar os arquivos e convenções próprios de cada tecnologia.
-- Não exigir uma estrutura de diretórios específica.
-- Não pressupor que todo projeto utiliza MVC.
-- Não considerar a ausência de uma pasta como evidência isolada de um problema.
-- Priorizar evidências concretas do código.
-
-O objetivo é compreender a arquitetura existente antes de recomendar qualquer transformação.
+Reuse the discovered file inventory, architecture map, endpoint list, and relevant evidence. Phase 2 should investigate suspected anti-patterns with targeted source reads rather than scanning the project again from scratch. Do not classify or count a vulnerability as verified until its code evidence has been examined.

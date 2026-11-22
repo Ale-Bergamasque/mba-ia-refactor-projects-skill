@@ -661,6 +661,140 @@ Criar arquivos de referência em Markdown que forneçam à skill o conhecimento 
 - A Fase 2 deve pausar e pedir confirmação antes de modificar qualquer arquivo
 - A Fase 3 deve validar o resultado (boot da aplicação + endpoints funcionando)
 
+## Construção da Skill `refactor-arch`
+
+> Seção preparada para inclusão no `README.md` do trabalho de MBA. Os resultados quantitativos dos três projetos serão apresentados na seção C, após consolidação das evidências.
+
+### Objetivo e decisões de design
+
+A Skill `refactor-arch` foi desenvolvida para apoiar a **análise, a auditoria e a refatoração incremental** de aplicações backend legadas, tomando a arquitetura Model-View-Controller (MVC) como referência para a organização das responsabilidades.
+
+O fluxo foi dividido em três fases sequenciais:
+
+1. **Análise do projeto:** identificação da linguagem, framework, dependências, banco de dados, organização dos arquivos, endpoints e fluxos relevantes.
+2. **Auditoria arquitetural:** identificação e classificação de problemas com base em evidências do código, elaboração do relatório e proposta de plano de refatoração.
+3. **Refatoração e validação:** execução das alterações aprovadas, verificação dos comportamentos afetados, documentação de limitações e commit Git local seguro após validação bem-sucedida.
+
+A passagem da segunda para a terceira fase exige **aprovação humana explícita**. As duas primeiras fases não alteram o código da aplicação; a auditoria pode produzir seu relatório Markdown. Essa decisão evita modificações prematuras e mantém a pessoa responsável no controle das intervenções.
+
+Outras decisões centrais foram preservar os contratos legítimos dos endpoints, priorizar problemas de maior impacto, evitar reescritas desnecessárias e registrar separadamente os findings resolvidos, parcialmente resolvidos, adiados ou não verificados.
+
+### Estrutura do `SKILL.md` e dos arquivos de referência
+
+A implementação foi distribuída entre um arquivo principal e cinco documentos especializados:
+
+| Arquivo                    | Responsabilidade                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `SKILL.md`                 | Orquestrar as fases, estabelecer regras obrigatórias, exigir aprovação, definir validações e critérios de conclusão. |
+| `project-analysis.md`      | Orientar o levantamento da stack, da arquitetura existente e dos fluxos da aplicação.                                |
+| `anti-pattern-catalog.md`  | Apoiar a identificação e a classificação de problemas arquiteturais, de segurança e de qualidade.                    |
+| `audit-report-template.md` | Padronizar evidências, severidades, recomendações e plano de refatoração nos relatórios.                             |
+| `mvc-guidelines.md`        | Definir as responsabilidades das camadas e as fronteiras entre rotas, controllers, services, repositories e models.  |
+| `refactoring-playbook.md`  | Descrever transformações, verificações, testes de regressão e condições para o commit local.                         |
+
+Essa divisão evita concentrar todas as instruções em um único documento. A Skill utiliza **carregamento progressivo de referências**: na Fase 1 consulta `project-analysis.md`; na Fase 2, `anti-pattern-catalog.md` e `audit-report-template.md`; e na Fase 3, `mvc-guidelines.md` e `refactoring-playbook.md`.
+
+A estratégia também contribui para reduzir leituras repetitivas e o consumo de contexto do agente.
+
+### Seleção dos anti-patterns
+
+O catálogo reúne categorias de problemas recorrentes em aplicações backend legadas. Sua seleção contempla as dimensões de segurança, separação de responsabilidades, persistência, desempenho, validação e manutenção.
+
+Entre os problemas contemplados estão:
+
+- **Segurança:** execução arbitrária de SQL, SQL injection, segredos no código, armazenamento inadequado de senhas e falhas de autenticação ou autorização.
+- **Arquitetura:** God Class/God Module, Fat Controller, regras de negócio em rotas e acoplamento entre camadas.
+- **Persistência e desempenho:** transações inseguras, problemas de concorrência, consultas N+1 e uso inadequado de conexões ou estado compartilhado.
+- **Robustez e manutenção:** validação inconsistente, tratamento inadequado de exceções, duplicação de regras, valores mágicos e APIs obsoletas.
+
+A escolha desses grupos está relacionada ao objetivo da Skill: melhorar a arquitetura MVC sem desconsiderar vulnerabilidades e defeitos funcionais que podem comprometer a aplicação após a reorganização.
+
+A auditoria exige **evidência observável**, localização precisa e explicação do impacto de cada finding. Também orienta a consolidação de manifestações de uma mesma causa-raiz, evitando duplicações artificiais para atingir uma quantidade mínima.
+
+### Agnosticidade tecnológica
+
+A Skill foi projetada para funcionar em diferentes linguagens e frameworks, sem pressupor uma estrutura de diretórios ou biblioteca específica.
+
+A **Fase 1 identifica a stack real** antes de selecionar estratégias de implementação. As regras arquiteturais são expressas por responsabilidades, e não por nomes obrigatórios de arquivos: rotas tratam o vínculo HTTP; controllers coordenam requisições; services concentram regras de negócio; repositories encapsulam a persistência; e models representam dados de domínio.
+
+Os exemplos do playbook incluem tecnologias distintas, como Python/Flask e Node.js/Express, mas são **ilustrativos**. O agente deve adaptá-los às bibliotecas e versões efetivamente encontradas, sem copiar padrões incompatíveis.
+
+A capacidade de generalização será avaliada nos três projetos do experimento: **Python/Flask**, **Node.js/Express** e **Java/Spring**.
+
+### Desafios encontrados e soluções adotadas
+
+A construção foi iterativa, especialmente durante a aplicação ao Projeto 1, desenvolvido em Python/Flask com SQLite.
+
+#### Separação MVC incompleta
+
+Uma execução inicial melhorou a segurança e modularizou arquivos, mas ainda permitia que controllers acessassem a persistência diretamente e que regras de acesso a dados permanecessem em camadas inadequadas. As instruções foram reforçadas para exigir responsabilidades explícitas, verificação de imports e chamadas reais, além de critérios de aceite para a arquitetura resultante.
+
+#### Validação insuficiente
+
+Relatórios de execução, isoladamente, não demonstravam que os fluxos continuavam funcionais. A Skill passou a exigir inicialização da aplicação, verificações de endpoints, testes de cenários autorizados e rejeitados e, quando aplicável, **testes de regressão reproduzíveis** com configuração, dados isolados e comandos documentados.
+
+#### Compatibilidade com credenciais legadas
+
+A correção do armazenamento inseguro de senhas precisava considerar usuários existentes. No Projeto 1, adotou-se rehash após login válido, sem bloquear silenciosamente credenciais legadas. A migração completa ou uma política de redefinição de senhas permaneceu documentada como limitação.
+
+#### Proteção de operações destrutivas
+
+A revisão identificou que a operação administrativa de reset do banco precisava de controles adicionais. A implementação passou a exigir habilitação explícita em desenvolvimento ou teste e a bloquear a funcionalidade em produção.
+
+#### Persistência das alterações no Git
+
+Inicialmente, a Skill concluía a refatoração sem gerar um commit. O fluxo foi atualizado para criar **um commit local seguro após validação bem-sucedida**, inspecionando os arquivos incluídos e excluindo segredos, bancos de dados, artefatos gerados e alterações não relacionadas. O `push` automático permanece proibido.
+
+#### Controle de escopo e consumo de contexto
+
+Foram incluídas instruções para leituras direcionadas, reutilização das evidências das fases anteriores, alterações pequenas e priorização de problemas relevantes. O objetivo é reduzir trabalho redundante sem sacrificar a verificação técnica.
+
+### Síntese
+
+A `refactor-arch` resultou em um processo de refatoração assistida por IA com **fases delimitadas, aprovação humana, rastreabilidade dos findings, testes e controle de alterações**.
+
+A experiência com o primeiro projeto mostrou que instruções genéricas, como “melhorar a arquitetura”, precisam ser acompanhadas de critérios verificáveis: separação efetiva de camadas, preservação de comportamentos legítimos, validação executada e documentação das limitações. A aplicação às demais stacks permitirá avaliar a consistência e a generalização dessa abordagem.
+
+---
+
+## C. Resultados — estrutura a preencher
+
+> Esta seção será consolidada após a execução e a coleta de evidências dos três projetos. Não preencher resultados ainda não verificados.
+
+### C.1. Auditorias por severidade
+
+| Projeto   | Stack                   |    Critical |        High |      Medium |         Low |    Total | Fonte                        |
+| --------- | ----------------------- | ----------: | ----------: | ----------: | ----------: | -------: | ---------------------------- |
+| Projeto 1 | Python / Flask / SQLite | A confirmar | A confirmar | A confirmar | A confirmar |     12\* | `reports/audit-project-1.md` |
+| Projeto 2 | Node.js / Express       |    Pendente |    Pendente |    Pendente |    Pendente | Pendente | `reports/audit-project-2.md` |
+| Projeto 3 | Java / Spring           |    Pendente |    Pendente |    Pendente |    Pendente | Pendente | `reports/audit-project-3.md` |
+
+\* Quantidade registrada no histórico de trabalho; confirmar contra a versão final do relatório de auditoria.
+
+### C.2. Comparação antes/depois
+
+Para cada projeto, inserir árvores de diretórios **antes e depois**, destacando rotas, controllers, services, repositories, models, configuração e testes. Usar o estado original do repositório como evidência, não reconstruir a estrutura de memória.
+
+### C.3. Checklist de validação
+
+| Verificação                | Projeto 1                                                    | Projeto 2 | Projeto 3 |
+| -------------------------- | ------------------------------------------------------------ | --------- | --------- |
+| Build / sintaxe            | Relatado como aprovado                                       | Pendente  | Pendente  |
+| Inicialização da aplicação | Relatada com SQLite temporário                               | Pendente  | Pendente  |
+| Endpoints principais       | `/health` 200; `/admin/query` 404, segundo execução relatada | Pendente  | Pendente  |
+| Testes de regressão        | 9/9 relatados como aprovados                                 | Pendente  | Pendente  |
+| Autenticação / autorização | Testes implementados; anexar logs                            | Pendente  | Pendente  |
+| Commit local e hash        | A confirmar                                                  | Pendente  | Pendente  |
+| Limitações documentadas    | Sim                                                          | Pendente  | Pendente  |
+
+### C.4. Evidências de execução
+
+Adicionar, para cada projeto, capturas de tela ou logs dos comandos de inicialização, execução dos testes, respostas HTTP relevantes e hash do commit. Registrar comando, ambiente, resultado e data da evidência.
+
+### C.5. Comportamento em stacks diferentes
+
+Comparar a identificação da stack, a adequação das camadas MVC, os anti-patterns detectados, os ajustes necessários no playbook, as dificuldades de testes e a preservação dos contratos existentes.
+
 ### 3. Execução da Skill
 
 Execute sua skill nos 3 projetos e valide que ela funciona em todas as stacks.
