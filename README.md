@@ -757,11 +757,11 @@ A experiência com o primeiro projeto mostrou que instruções genéricas, como 
 
 ---
 
-## C. Resultados — estrutura a preencher
+## Resultados — estrutura a preencher
 
 > Esta seção será consolidada após a execução e a coleta de evidências dos três projetos. Não preencher resultados ainda não verificados.
 
-### C.1. Auditorias por severidade
+### Auditorias por severidade
 
 | Projeto   | Stack                   |    Critical |        High |      Medium |         Low |    Total | Fonte                        |
 | --------- | ----------------------- | ----------: | ----------: | ----------: | ----------: | -------: | ---------------------------- |
@@ -771,27 +771,135 @@ A experiência com o primeiro projeto mostrou que instruções genéricas, como 
 
 \* Quantidade registrada no histórico de trabalho; confirmar contra a versão final do relatório de auditoria.
 
-### C.2. Comparação antes/depois
+### Comparação antes/depois
 
 Para cada projeto, inserir árvores de diretórios **antes e depois**, destacando rotas, controllers, services, repositories, models, configuração e testes. Usar o estado original do repositório como evidência, não reconstruir a estrutura de memória.
 
-### C.3. Checklist de validação
+### Checklist de validação
 
-| Verificação                | Projeto 1                                                    | Projeto 2 | Projeto 3 |
-| -------------------------- | ------------------------------------------------------------ | --------- | --------- |
-| Build / sintaxe            | Relatado como aprovado                                       | Pendente  | Pendente  |
-| Inicialização da aplicação | Relatada com SQLite temporário                               | Pendente  | Pendente  |
-| Endpoints principais       | `/health` 200; `/admin/query` 404, segundo execução relatada | Pendente  | Pendente  |
-| Testes de regressão        | 9/9 relatados como aprovados                                 | Pendente  | Pendente  |
-| Autenticação / autorização | Testes implementados; anexar logs                            | Pendente  | Pendente  |
-| Commit local e hash        | A confirmar                                                  | Pendente  | Pendente  |
-| Limitações documentadas    | Sim                                                          | Pendente  | Pendente  |
+| Verificação                      | Projeto 1 — Python/Flask                                                                                                                  | Projeto 2 — Node.js/Express | Projeto 3 — Java/Spring |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------- |
+| Build / sintaxe                  | Compilação Python aprovada na validação relatada pelo Copilot                                                                             | Pendente                    | Pendente                |
+| Inicialização da aplicação       | **Aprovado** — Flask iniciado localmente, com debug desativado                                                                            | Pendente                    | Pendente                |
+| Endpoint `/health`               | **Aprovado** — resposta JSON com `status: ok`                                                                                             | Pendente                    | Pendente                |
+| Endpoint `/produtos`             | **Aprovado** — listagem de 10 produtos, com `sucesso: true`                                                                               | Pendente                    | Pendente                |
+| Endpoint inseguro `/admin/query` | **Aprovado** — rota não encontrada após a refatoração                                                                                     | Pendente                    | Pendente                |
+| Testes de regressão              | **Aprovado** — 9 testes executados localmente, todos com resultado `ok`                                                                   | Pendente                    | Pendente                |
+| Autenticação e autorização       | Testes aprovados para senha incorreta, migração de senha legada e proteção do reset; autorização por propriedade permanece como limitação | Pendente                    | Pendente                |
+| Commit e publicação no GitHub    | **Concluído** — `a46e861` (refatoração) e `5b59608` (melhorias da Skill)                                                                  | Pendente                    | Pendente                |
+| Limitações documentadas          | **Sim** — migração de credenciais e esquema legado, além de validações adicionais pendentes                                               | Pendente                    | Pendente                |
 
-### C.4. Evidências de execução
+### Resultado do Projeto 1
 
-Adicionar, para cada projeto, capturas de tela ou logs dos comandos de inicialização, execução dos testes, respostas HTTP relevantes e hash do commit. Registrar comando, ambiente, resultado e data da evidência.
+A aplicação foi iniciada com sucesso no ambiente local e os nove testes de regressão foram aprovados em 6,921 segundos. A refatoração permaneceu classificada como `PARCIALMENTE_CONCLUIDA` devido às limitações documentadas, e não por falhas observadas nos testes executados.
 
-### C.5. Comportamento em stacks diferentes
+#### Evidências de execução
+
+As evidências foram coletadas após a refatoração do Projeto 1, em ambiente local Windows, utilizando Python 3.12, ambiente virtual e Git Bash.
+
+#### Inicialização da aplicação Flask
+
+A aplicação foi iniciada com a variável de ambiente `SECRET_KEY` configurada. O servidor Flask iniciou na porta 5000, com o modo de depuração desativado.
+
+**Comandos executados:**
+
+```bash
+export SECRET_KEY="chave-local-temporaria-para-validacao"
+python app.py
+```
+
+**Evidência:**
+
+![Projeto 1 - Inicialização do Flask](docs/evidencias/projeto-1/01-flask-inicializado.png)
+
+#### Verificação do endpoint de saúde
+
+Foi realizada uma requisição HTTP ao endpoint `/health`, que retornou informações de status da aplicação.
+
+**Comando:**
+
+```bash
+curl -i http://127.0.0.1:5000/health
+```
+
+**Resposta observada:**
+
+```json
+{
+  "database": "connected",
+  "status": "ok",
+  "versao": "1.0.0"
+}
+```
+
+**Evidência:**
+
+![Projeto 1 - Health check](docs/evidencias/projeto-1/02-health.png)
+
+#### Validação da listagem de produtos
+
+O endpoint `/produtos` retornou uma resposta JSON com `sucesso: true` e dez produtos cadastrados, demonstrando o funcionamento da consulta após a reorganização arquitetural.
+
+**Comando:**
+
+```bash
+curl -i http://127.0.0.1:5000/produtos
+```
+
+**Evidência:**
+
+![Projeto 1 - Listagem de produtos](docs/evidencias/projeto-1/03-produtos.png)
+
+#### Verificação da remoção do endpoint inseguro
+
+O endpoint `/admin/query`, identificado na auditoria como uma vulnerabilidade crítica por permitir execução arbitrária de SQL, deixou de estar disponível após a refatoração.
+
+**Comando:**
+
+```bash
+curl -i http://127.0.0.1:5000/admin/query
+```
+
+A requisição retornou uma mensagem de rota inexistente, comportamento esperado após a remoção do endpoint. O código HTTP 404 também foi registrado na validação relatada pelo Copilot.
+
+**Evidência:**
+
+![Projeto 1 - Endpoint admin query removido](docs/evidencias/projeto-1/04-admin-query-404.png)
+
+#### Execução dos testes automatizados
+
+Foi executada a suíte de regressão do Projeto 1, abrangendo autenticação, senhas legadas, integridade referencial, proteção de operações administrativas e respostas da aplicação.
+
+**Resultado observado:**
+
+```text
+Ran 9 tests in 6.921s
+```
+
+Os nove testes individuais apresentaram resultado `ok`.
+
+**Evidência:**
+
+![Projeto 1 - Nove testes de regressão aprovados](docs/evidencias/projeto-1/05-testes-regressao.png)
+
+#### Registro das alterações no GitHub
+
+Após a validação, foram registrados os seguintes commits:
+
+| Hash      | Descrição                                                         |
+| --------- | ----------------------------------------------------------------- |
+| `a46e861` | `refactor(project-1): complete MVC refactoring`                   |
+| `5b59608` | `docs(skill): finalize refactor-arch improvements afterproject 1` |
+
+A saída de `git log` confirmou que as referências `HEAD`, `main` e `origin/main` apontavam para o commit `5b59608`, evidenciando a sincronização da versão local com a referência remota.
+
+#### Limitações identificadas
+
+Apesar dos testes aprovados e da inicialização bem-sucedida, a execução da Fase 3 foi classificada como `PARCIALMENTE_CONCLUIDA`, devido a atividades ainda não integralmente validadas, incluindo a migração de credenciais legadas, a compatibilidade com bancos SQLite preexistentes e verificações adicionais em cenários reais.
+
+Essas limitações foram mantidas documentadas para não apresentar a refatoração como integralmente concluída sem evidências suficientes.
+
+### Comportamento em stacks diferentes
 
 Comparar a identificação da stack, a adequação das camadas MVC, os anti-patterns detectados, os ajustes necessários no playbook, as dificuldades de testes e a preservação dos contratos existentes.
 
