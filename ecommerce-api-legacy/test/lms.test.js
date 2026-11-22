@@ -47,6 +47,31 @@ test('checkout preserves positive and rejected responses', async () => {
             body: JSON.stringify({ usr: 'Invalid', eml: 'not-an-email', c_id: 2, card: '4111' }),
         });
         assert.equal(invalid.status, 400);
+
+        const missingPassword = await fetch(`${baseUrl}/api/checkout`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                usr: 'Missing Password',
+                eml: 'missing-password@example.test',
+                c_id: 2,
+                card: '4111111111111111',
+            }),
+        });
+        assert.equal(missingPassword.status, 400);
+
+        const blankPassword = await fetch(`${baseUrl}/api/checkout`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                usr: 'Blank Password',
+                eml: 'blank-password@example.test',
+                pwd: '   ',
+                c_id: 2,
+                card: '4111111111111111',
+            }),
+        });
+        assert.equal(blankPassword.status, 400);
     } finally {
         await new Promise(resolve => server.close(resolve));
         await repository.close();

@@ -6,13 +6,15 @@ class LmsController {
     checkout = async (req, res, next) => {
         try {
             const input = req.body;
-            if (!input.usr || !input.eml || !input.c_id || !input.card) {
+            if (!input.usr || !input.eml || !input.pwd || !input.c_id || !input.card) {
                 return res.status(400).send('Bad Request');
             }
             if (
                 typeof input.usr !== 'string'
                 || typeof input.eml !== 'string'
                 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.eml)
+                || typeof input.pwd !== 'string'
+                || input.pwd.trim().length === 0
                 || !Number.isInteger(Number(input.c_id))
                 || Number(input.c_id) <= 0
                 || typeof input.card !== 'string'
@@ -24,7 +26,7 @@ class LmsController {
             const result = await this.service.checkout({
                 name: input.usr,
                 email: input.eml,
-                password: input.pwd || '123456',
+                password: input.pwd,
                 courseId: Number(input.c_id),
                 card: input.card,
             });
