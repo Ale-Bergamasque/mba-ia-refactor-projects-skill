@@ -540,7 +540,7 @@ A **Fase 1 identifica a stack real** antes de selecionar estratégias de impleme
 
 Os exemplos do playbook incluem tecnologias distintas, como Python/Flask e Node.js/Express, mas são **ilustrativos**. O agente deve adaptá-los às bibliotecas e versões efetivamente encontradas, sem copiar padrões incompatíveis.
 
-A capacidade de generalização será avaliada nos três projetos do experimento: **Python/Flask**, **Node.js/Express** e **Python/Flask**.
+A capacidade de generalização foi avaliada nos três projetos do experimento: **Python/Flask**, **Node.js/Express** e **Python/Flask**.
 
 ### Desafios encontrados e soluções adotadas
 
@@ -574,37 +574,173 @@ Foram incluídas instruções para leituras direcionadas, reutilização das evi
 
 A `refactor-arch` resultou em um processo de refatoração assistida por IA com **fases delimitadas, aprovação humana, rastreabilidade dos findings, testes e controle de alterações**.
 
-A experiência com o primeiro projeto mostrou que instruções genéricas, como “melhorar a arquitetura”, precisam ser acompanhadas de critérios verificáveis: separação efetiva de camadas, preservação de comportamentos legítimos, validação executada e documentação das limitações. A aplicação às demais stacks permitirá avaliar a consistência e a generalização dessa abordagem.
+A experiência com o primeiro projeto mostrou que instruções genéricas, como “melhorar a arquitetura”, precisam ser acompanhadas de critérios verificáveis: separação efetiva de camadas, preservação de comportamentos legítimos, validação executada e documentação das limitações. A aplicação aos Projetos 2 e 3 permitiu avaliar a consistência e os limites dessa abordagem. A versão final da skill foi comparada com `diff -rq` e não apresentou diferenças entre os três projetos; o Projeto 1, porém, participou do desenvolvimento iterativo da skill.
 
 ---
 
 ## Resultados
 
-### Auditorias por severidade
+### C.1. Auditorias por severidade
 
-| Projeto   | Stack                      | Critical |     High |   Medium |      Low |    Total | Fonte                        |
-| --------- | -------------------------- | -------: | -------: | -------: | -------: | -------: | ---------------------------- |
-| Projeto 1 | Python / Flask / SQLite    |        2 |        4 |        4 |        2 |   **12** | `reports/audit-project-1.md` |
-| Projeto 2 | Node.js / Express / SQLite |        0 |        4 |        4 |        2 |   **10** | `reports/audit-project-2.md` |
-| Projeto 3 | Python / Flask / SQLite    | Pendente | Pendente | Pendente | Pendente | Pendente | `reports/audit-project-3.md` |
+| Projeto   | Stack                       | CRITICAL |   HIGH | MEDIUM |   LOW |  Total | Relatório                                 |
+| --------- | --------------------------- | -------: | -----: | -----: | ----: | -----: | ----------------------------------------- |
+| 1         | Python / Flask / SQLite     |        2 |      4 |      4 |     2 |     12 | [Auditoria 1](reports/audit-project-1.md) |
+| 2         | Node.js / Express / SQLite  |        0 |      4 |      4 |     2 |     10 | [Auditoria 2](reports/audit-project-2.md) |
+| 3         | Python / Flask / SQLAlchemy |        1 |      2 |      4 |     2 |      9 | [Auditoria 3](reports/audit-project-3.md) |
+| **Total** |                             |    **3** | **10** | **12** | **6** | **31** |                                           |
 
-### Comparação antes/depois
+As contagens correspondem às auditorias automatizadas, não à análise manual. Diferenças de agrupamento e severidade não implicam automaticamente falsos positivos ou negativos.
 
-Para cada projeto, inserir árvores de diretórios **antes e depois**, destacando rotas, controllers, services, repositories, models, configuração e testes. Usar o estado original do repositório como evidência, não reconstruir a estrutura de memória.
+### C.2. Comparação antes/depois
 
-### Checklist de validação
+Estruturas de código obtidas com `git ls-tree -r --name-only --full-tree 6d1ce62` (original) e `git ls-tree -r --name-only --full-tree HEAD` (HEAD `9edbaa8`). Foram omitidos README, manifestos de dependências, skill e evidências para destacar a arquitetura.
 
-| Verificação                | Projeto 1 — Python/Flask          | Projeto 2 — Node.js/Express                    | Projeto 3 — Python/Flask |
-| -------------------------- | --------------------------------- | ---------------------------------------------- | ------------------------ |
-| Build / sintaxe            | Aprovado — compilação Python      | Aprovado — `npm test`                          | Pendente                 |
-| Inicialização da aplicação | Aprovado — Flask iniciado         | Aprovado — porta 3000                          | Pendente                 |
-| Endpoints principais       | `/health` e `/produtos` aprovados | Checkout 200; relatório 200                    | Pendente                 |
-| Segurança                  | `/admin/query` removido           | 401, 403 e 200; senha obrigatória 400          | Pendente                 |
-| Testes automatizados       | 9 aprovados                       | 2 aprovados, 0 falhas                          | Pendente                 |
-| Arquitetura MVC            | Camadas reorganizadas             | Controllers, services e repositories separados | Pendente                 |
-| Commit Git                 | Concluído e publicado             | 2 commits locais; push pendente                | Pendente                 |
-| Limitações documentadas    | Sim                               | Sim                                            | Pendente                 |
-| Status final               | `PARCIALMENTE_CONCLUIDA`          | `PARCIALMENTE_CONCLUIDA`                       | Pendente                 |
+#### Projeto 1 — code-smells-project
+
+**Antes**
+
+```text
+code-smells-project/
+├── app.py
+├── controllers.py
+├── database.py
+└── models.py
+```
+
+**Depois**
+
+```text
+code-smells-project/
+├── app.py
+├── auth.py
+├── controllers.py
+├── database.py
+├── models.py
+├── repositories.py
+├── services.py
+└── tests/
+    └── test_phase3_regressions.py
+```
+
+#### Projeto 2 — ecommerce-api-legacy
+
+**Antes**
+
+```text
+ecommerce-api-legacy/
+└── src/
+    ├── AppManager.js
+    ├── app.js
+    └── utils.js
+```
+
+**Depois**
+
+```text
+ecommerce-api-legacy/
+├── src/
+│   ├── app.js
+│   ├── config.js
+│   ├── controllers/
+│   │   └── LmsController.js
+│   ├── middlewares.js
+│   ├── repositories/
+│   │   ├── LmsRepository.js
+│   │   └── database.js
+│   └── services/
+│       └── CheckoutService.js
+└── test/
+    └── lms.test.js
+```
+
+#### Projeto 3 — task-manager-api
+
+**Antes**
+
+```text
+task-manager-api/
+├── app.py
+├── database.py
+├── models/
+│   ├── __init__.py
+│   ├── category.py
+│   ├── task.py
+│   └── user.py
+├── routes/
+│   ├── __init__.py
+│   ├── report_routes.py
+│   ├── task_routes.py
+│   └── user_routes.py
+├── seed.py
+├── services/
+│   ├── __init__.py
+│   └── notification_service.py
+└── utils/
+    ├── __init__.py
+    └── helpers.py
+```
+
+**Depois**
+
+```text
+task-manager-api/
+├── app.py
+├── config.py
+├── controllers/
+│   └── task_controller.py
+├── database.py
+├── models/
+│   ├── __init__.py
+│   ├── category.py
+│   ├── task.py
+│   └── user.py
+├── repositories/
+│   ├── report_repository.py
+│   └── task_repository.py
+├── routes/
+│   ├── __init__.py
+│   ├── report_routes.py
+│   ├── task_routes.py
+│   └── user_routes.py
+├── seed.py
+├── services/
+│   ├── __init__.py
+│   ├── notification_service.py
+│   └── task_service.py
+├── tests/
+│   └── test_refactor.py
+└── utils/
+    ├── __init__.py
+    └── helpers.py
+```
+
+### C.3. Checklist de validação
+
+| Verificação                                            | Projeto 1                                                  | Projeto 2                                                               | Projeto 3                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Linguagem, framework e domínio identificados           | Sim                                                        | Sim                                                                     | Sim                                                                     |
+| Contagem de arquivos analisados conferida              | Não verificada independentemente                           | Não verificada independentemente                                        | Não verificada independentemente                                        |
+| Relatório conforme template, linhas exatas e ordenação | Relatório existente; conformidade integral não reconferida | Relatório existente; conformidade integral não reconferida              | Relatório existente; conformidade integral não reconferida              |
+| Mínimo de cinco findings                               | 12                                                         | 10                                                                      | 9                                                                       |
+| APIs legadas/deprecated                                | Não identificadas na análise manual                        | Dependências transitivas deprecated na análise manual                   | `Query.get()` identificado na análise manual                            |
+| Pausa para aprovação                                   | Fluxo iterativo; não reconferido integralmente             | Confirmada                                                              | Confirmada                                                              |
+| Estrutura MVC e controllers                            | Reorganizada em módulos                                    | Camadas separadas                                                       | Parcial: GET /tasks em camadas; outras rotas misturam responsabilidades |
+| Configuração segura                                    | Variáveis de ambiente                                      | `config.js`                                                             | `config.py`                                                             |
+| Models e rotas                                         | Módulos existentes reorganizados                           | Rotas em `src/app.js`; dados encapsulados no repository                 | Models ORM e rotas existentes preservados                               |
+| Tratamento centralizado de erros                       | Implementado                                               | Implementado                                                            | Implementado; cobertura parcial de entradas                             |
+| Entry point                                            | `app.py`                                                   | `src/app.js`                                                            | `app.py`                                                                |
+| Build / sintaxe                                        | Compilação aprovada                                        | `npm test` aprovado; build separado não registrado                      | `compileall` retorno 0                                                  |
+| Inicialização                                          | Flask iniciado                                             | Porta 3000                                                              | Flask iniciado, SQLite em memória                                       |
+| Endpoints                                              | `/health`, `/produtos`; `/admin/query` removido            | Checkout 200; relatório 200                                             | `/health` 200, `/tasks` 200, cadastro 201, login 200 e 401              |
+| Segurança                                              | Remoção de SQL arbitrário                                  | 401/403/200 e senha obrigatória 400                                     | Senha/hash ausentes nas respostas; autorização adiada                   |
+| Testes automatizados                                   | 9 aprovados                                                | 2 aprovados                                                             | 6 aprovados                                                             |
+| Git                                                    | Publicado                                                  | Publicado (`4bb5ad9`)                                                   | Dois commits locais; publicação pendente na coleta                      |
+| Limitações documentadas                                | Sim                                                        | Sim                                                                     | Sim                                                                     |
+| Status global                                          | `PARCIALMENTE_CONCLUIDA`                                   | `PARCIALMENTE_CONCLUIDA` no relatório geral; correção pontual concluída | `PARCIALMENTE_CONCLUIDA`                                                |
+
+O checklist distingue evidências executadas de itens não reconferidos. A aprovação dos testes não comprova cobertura integral de todos os contratos ou segurança para produção.
+
+### C.4. Resultados e evidências por projeto
 
 ### Resultado do Projeto 1 — code-smells-project
 
@@ -746,7 +882,7 @@ src/
 ├── services/
 │   └── CheckoutService.js
 ├── repositories/
-│   └── database.js
+│   ├── database.js
 │   └── LmsRepository.js
 └── middlewares.js
 
@@ -839,7 +975,7 @@ A resposta administrativa autorizada retornou dados financeiros de cursos e matr
 | `a137c1c` | `refactor ecommerce API into MVC layers` |
 | `3637d7b` | `fix checkout require password`          |
 
-Os commits foram confirmados localmente na branch `main`. No momento da coleta das evidências, ainda não haviam sido publicados no repositório remoto.
+Os commits foram confirmados localmente na branch `main`. Posteriormente, foram publicados com o commit de documentação `4bb5ad9` (`docs(project-2): add evidence and Copilot skill`).
 
 #### Limitações e status final
 
@@ -858,125 +994,205 @@ A correção pontual posterior, que eliminou a senha padrão, foi concluída e v
 
 O resultado demonstra a capacidade da Skill de reorganizar uma aplicação Node.js/Express em camadas MVC, aplicar melhorias de segurança e preservar os comportamentos essenciais verificados, mantendo explícitas as limitações remanescentes.
 
-### Comportamento em stacks diferentes
+### Resultado do Projeto 3 — task-manager-api
 
-Comparar a identificação da stack, a adequação das camadas MVC, os anti-patterns detectados, os ajustes necessários no playbook, as dificuldades de testes e a preservação dos contratos existentes.
+A auditoria automatizada identificou nove findings. Após a pausa obrigatória, a pessoa responsável aprovou a refatoração com adiamento de P3-002, pois a política de papéis e propriedade dos recursos não estava definida.
 
-#### Validação
+| Finding | Severidade | Resultado | Alteração ou limitação                                                                     |
+| ------- | ---------- | --------- | ------------------------------------------------------------------------------------------ |
+| P3-001  | CRITICAL   | Resolvido | Hash adaptativo, remoção da senha da serialização e rehash de MD5 legado após login válido |
+| P3-002  | HIGH       | Adiado    | Token fictício e ausência de guards permanecem                                             |
+| P3-003  | HIGH       | Parcial   | GET /tasks separado em camadas; outras rotas ainda misturam HTTP, regras e ORM             |
+| P3-004  | MEDIUM     | Resolvido | Segredos externalizados; SMTP não validado em execução                                     |
+| P3-005  | MEDIUM     | Resolvido | Eager loading e agregações; sem benchmark                                                  |
+| P3-006  | MEDIUM     | Parcial   | Validações adicionadas, sem cobertura integral                                             |
+| P3-007  | MEDIUM     | Resolvido | Seed não destrutivo por padrão e reset explícito                                           |
+| P3-008  | LOW        | Resolvido | Reutilização de `Task.is_overdue()`                                                        |
+| P3-009  | LOW        | Resolvido | Imports identificados removidos                                                            |
 
-Para cada projeto refatorado, valide o seguinte checklist:
+**Status:** `PARCIALMENTE_CONCLUIDA` — 6 resolvidos, 2 parcialmente resolvidos e 1 adiado, conforme [relatório](reports/audit-project-3.md).
 
-```markdown
-## Checklist de Validação
+#### Evidências de execução
 
-### Fase 1 — Análise
+Ambiente local Windows, Git Bash, Python 3.12.8, SQLite em memória. As dependências foram instaladas com `python -m pip install -r requirements.txt` após uma tentativa inicial de testes falhar por ausência de Flask-SQLAlchemy.
 
-- [ ] Linguagem detectada corretamente
-- [ ] Framework detectado corretamente
-- [ ] Domínio da aplicação descrito corretamente
-- [ ] Número de arquivos analisados condiz com a realidade
+**1. Testes automatizados**
 
-### Fase 2 — Auditoria
-
-- [ ] Relatório segue o template definido nos arquivos de referência
-- [ ] Cada finding tem arquivo e linhas exatos
-- [ ] Findings ordenados por severidade (CRITICAL → LOW)
-- [ ] Mínimo de 5 findings identificados
-- [ ] Detecção de APIs deprecated incluída (se aplicável)
-- [ ] Skill pausa e pede confirmação antes da Fase 3
-
-### Fase 3 — Refatoração
-
-- [ ] Estrutura de diretórios segue padrão MVC
-- [ ] Configuração extraída para módulo de config (sem hardcoded)
-- [ ] Models criados para abstrair dados
-- [ ] Views/Routes separadas para visualização ou roteamento
-- [ ] Controllers concentram o fluxo da aplicação
-- [ ] Error handling centralizado
-- [ ] Entry point claro
-- [ ] Aplicação inicia sem erros
-- [ ] Endpoints originais respondem corretamente
+```bash
+python -m unittest discover -s tests -v
 ```
 
-### Estrutura do repositório
+Seis testes aprovados em 1,143 segundos. O relatório registra smoke tests de 22 combinações de método/rota, incluídos na suíte. Foram verificados configuração obrigatória, contratos, rehash legado, entradas inválidas, seed e listagem de tarefas.
 
-Faça um fork do repositório base contendo os três projetos com code smells.
+![Projeto 3 - Testes](docs/evidencias/projeto-3/01-testes.png)
 
-> **Nota:** A estrutura abaixo usa Claude Code como exemplo (`.claude/skills/`). Se estiver usando outra ferramenta, adapte os caminhos conforme a convenção dela.
+A compilação também foi aprovada (`echo $?` retornou 0):
 
-```
-desafio-skills/
-├── README.md                              # Sua documentação
-│
-├── code-smells-project/                   # Projeto 1 — Python/Flask (API de E-commerce)
-│   ├── .claude/
-│   │   └── skills/
-│   │       └── refactor-arch/             # ← SUA SKILL AQUI
-│   │           ├── SKILL.md
-│   │           └── (arquivos de referência)
-│   ├── app.py
-│   ├── controllers.py
-│   ├── models.py
-│   ├── database.py
-│   └── requirements.txt
-│
-├── ecommerce-api-legacy/                  # Projeto 2 — Node.js/Express (LMS API com checkout)
-│   ├── .claude/
-│   │   └── skills/
-│   │       └── refactor-arch/             # ← CÓPIA DA SKILL
-│   │           └── ...
-│   ├── src/
-│   │   ├── app.js
-│   │   ├── AppManager.js
-│   │   └── utils.js
-│   ├── api.http
-│   └── package.json
-│
-├── task-manager-api/                      # Projeto 3 — Python/Flask (API de Task Manager)
-│   ├── .claude/
-│   │   └── skills/
-│   │       └── refactor-arch/             # ← CÓPIA DA SKILL
-│   │           └── ...
-│   ├── app.py
-│   ├── database.py
-│   ├── seed.py
-│   ├── requirements.txt
-│   ├── models/
-│   ├── routes/
-│   ├── services/
-│   └── utils/
-│
-└── reports/                               # Relatórios gerados
-    ├── audit-project-1.md                 # Saída da Fase 2 no projeto 1
-    ├── audit-project-2.md                 # Saída da Fase 2 no projeto 2
-    └── audit-project-3.md                 # Saída da Fase 2 no projeto 3
+```bash
+python -m compileall -q app.py config.py database.py seed.py models routes controllers services repositories utils tests
 ```
 
-### README.md deve conter
+**2. Inicialização e health check**
 
-**A) Seção "Análise Manual":**
+```bash
+SECRET_KEY="mba-projeto3-teste-local" DATABASE_URL="sqlite://" PORT=5000 python app.py
+curl -i http://127.0.0.1:5000/health
+```
 
-- Lista dos problemas identificados manualmente em cada projeto
-- Classificação por severidade
-- Justificativa de por que cada problema é relevante
+O servidor iniciou e `/health` retornou HTTP 200 com `status: ok`.
 
-**B) Seção "Construção da Skill":**
+![Projeto 3 - Inicialização](docs/evidencias/projeto-3/02-inicializacao.png)
 
-- Decisões de design: como estruturou o SKILL.md e os arquivos de referência
-- Quais anti-patterns incluiu no catálogo e por quê
-- Como garantiu que a skill é agnóstica de tecnologia
-- Desafios encontrados e como resolveu
+**3. Listagem de tarefas**
 
-**C) Seção "Resultados":**
+```bash
+curl -i http://127.0.0.1:5000/tasks
+```
 
-- Resumo dos relatórios de auditoria dos 3 projetos (quantos findings por severidade em cada)
-- Comparação antes/depois da estrutura de cada projeto
-- Checklist de validação preenchido para cada projeto
-- Screenshots ou logs mostrando as aplicações rodando após refatoração
-- Observações sobre como a skill se comportou em stacks diferentes
+HTTP 200 com `[]`, esperado para o banco em memória vazio.
 
-**D) Seção "Como Executar":**
+![Projeto 3 - Listagem](docs/evidencias/projeto-3/03-listagem-tarefas.png)
 
-- Pré-requisitos (a ferramenta escolhida — Claude Code, Gemini CLI ou Codex — instalada e configurada)
-- Comandos para executar a skill em cada projeto
-- Como validar que a refatoração funcionou
+**4. Cadastro de usuário**
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Usuario Teste","email":"teste@example.com","password":"Teste123456"}'
+```
+
+HTTP 201, usuário ID 1, papel `user`, sem senha ou hash na resposta.
+
+![Projeto 3 - Cadastro](docs/evidencias/projeto-3/04-cadastro-usuario.png)
+
+**5. Login válido**
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"teste@example.com","password":"Teste123456"}'
+```
+
+HTTP 200, dados do usuário sem senha/hash. O token `fake-jwt-token-1` confirma a pendência de autenticação verificável.
+
+![Projeto 3 - Login](docs/evidencias/projeto-3/05-login-sucesso.png)
+
+**6. Login inválido**
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"teste@example.com","password":"SenhaIncorreta"}'
+```
+
+HTTP 401, mensagem `Credenciais inválidas`, sem token.
+
+![Projeto 3 - Senha inválida](docs/evidencias/projeto-3/06-login-senha-invalida.png)
+
+#### Commits e limitações
+
+| Commit    | Descrição                                                           |
+| --------- | ------------------------------------------------------------------- |
+| `852a2b4` | refactor(task-manager): secure credentials and isolate task queries |
+| `9edbaa8` | docs(task-manager): record refactoring audit results                |
+
+Os commits estavam locais na coleta. O agente produziu dois commits em vez do único commit previsto no fluxo; o histórico foi preservado. Não houve push automático. A separação MVC e as validações permanecem parciais; não houve benchmark, validação com banco preexistente, teste SMTP real ou baseline de execução anterior à refatoração. O mecanismo temporário de migração de MD5 permanece. A aplicação não deve ser considerada pronta para produção.
+
+### C.5. Comportamento em stacks diferentes
+
+| Dimensão             | Projeto 1                              | Projeto 2                        | Projeto 3                                                                 |
+| -------------------- | -------------------------------------- | -------------------------------- | ------------------------------------------------------------------------- |
+| Organização inicial  | Monolítica                             | God Class                        | Parcialmente modularizada                                                 |
+| Estratégia           | Módulos Python                         | Diretórios por camada            | Aproveitamento de models/routes/services e novos repositories/controllers |
+| Persistência         | SQLite direto                          | SQLite direto                    | SQLAlchemy ORM                                                            |
+| Segurança priorizada | SQL arbitrário, SQL injection e senhas | Checkout e acesso administrativo | Senhas, configuração e seed                                               |
+| Testes aprovados     | 9                                      | 2                                | 6                                                                         |
+
+A skill adaptou a organização à stack sem exigir nomes de arquivos idênticos. No Projeto 1 houve evolução iterativa das instruções; os Projetos 2 e 3 utilizaram a versão consolidada. A comparação `diff -rq` entre as três cópias finais não retornou diferenças. Isso sustenta a reutilização em dois ecossistemas de linguagem e três aplicações, mas não prova generalização universal. O Projeto 3 demonstra que a presença de novas camadas não garante a separação completa de responsabilidades. Não foram medidos consumo de tokens, tempo comparativo ou desempenho antes/depois. Ao todo, 17 testes automatizados foram aprovados nas execuções registradas, com coberturas distintas.
+
+## Como Executar
+
+### D.1. Pré-requisitos
+
+- Git, VS Code e GitHub Copilot com acesso ao modo Agent e suporte a Agent Skills habilitado.
+- Python 3.12 (Projetos 1 e 3), ambiente virtual e pip; Node.js 20 e npm (Projeto 2).
+- Cópia local do repositório. Para repetir o experimento, utilize uma cópia descartável do estado original e disponibilize a skill final em `.github/skills/refactor-arch/` antes da execução. Não execute a refatoração novamente sobre a versão final esperando reproduzir a auditoria original.
+
+### D.2. Executar a skill
+
+Abra individualmente a pasta `code-smells-project`, `ecommerce-api-legacy` ou `task-manager-api` no VS Code. Abra o Copilot Chat em modo Agent e invoque `/refactor-arch`. Confira a identificação da stack e o relatório da Fase 2. Revise o plano e aprove explicitamente a Fase 3 somente se estiver de acordo. O agente deve registrar as validações e limitações e não realizar push automático. A disponibilidade do comando depende do suporte a Agent Skills na instalação utilizada.
+
+### D.3. Validar as aplicações refatoradas
+
+Execute os comandos no diretório de cada projeto, em Git Bash. Use dados e segredos descartáveis, nunca credenciais reais.
+
+**Projeto 1**
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+export SECRET_KEY="chave-local-temporaria-para-validacao"
+python -m unittest discover -s tests -v
+python app.py
+```
+
+Em outro terminal, consulte `/health`, `/produtos` e confirme que `/admin/query` não está disponível. Consulte o README interno para configuração de banco isolado.
+
+**Projeto 2**
+
+```bash
+npm ci
+npm test
+ADMIN_API_TOKEN=token-admin-teste USER_API_TOKEN=token-usuario-teste npm start
+```
+
+Repita os cenários de checkout e relatório administrativo descritos na seção de evidências.
+
+**Projeto 3**
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+SECRET_KEY="mba-projeto3-teste-local" DATABASE_URL="sqlite://" PORT=5000 python app.py
+```
+
+Em outro terminal, repita os comandos da seção C.4. Encerre cada servidor com `Ctrl+C`. Os comandos de reprodução não constituem novas evidências de execução.
+
+### D.4. Conferir alterações
+
+```bash
+git status --short
+git diff --check
+git log -3 --oneline
+```
+
+Revise os arquivos antes de qualquer commit ou publicação. Não inclua ambientes virtuais, caches, bancos locais, segredos ou configurações pessoais do editor. O push é uma decisão humana.
+
+## Estrutura do repositório
+
+Organização final prevista para a entrega (skill e evidências do Projeto 3 ainda aguardavam versionamento na coleta):
+
+```text
+.
+├── README.md
+├── .gitignore
+├── code-smells-project/
+│   └── .github/skills/refactor-arch/
+├── ecommerce-api-legacy/
+│   └── .github/skills/refactor-arch/
+├── task-manager-api/
+│   └── .github/skills/refactor-arch/
+├── docs/evidencias/
+│   ├── projeto-1/
+│   ├── projeto-2/
+│   └── projeto-3/
+└── reports/
+    ├── audit-project-1.md
+    ├── audit-project-2.md
+    └── audit-project-3.md
+```
+
+Cada cópia da skill contém `SKILL.md` e os cinco arquivos de referência descritos na seção Construção da Skill. As árvores de código detalhadas estão na seção C.2.
