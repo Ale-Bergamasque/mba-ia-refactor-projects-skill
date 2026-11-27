@@ -1,10 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import re
-import os
-import json
-import sys
-import math
-import hashlib
+
+
+def utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 def format_date(date_obj):
     if date_obj:
@@ -35,7 +35,7 @@ def generate_id():
 
 def log_action(action, details=None):
 
-    timestamp = datetime.utcnow()
+    timestamp = utcnow()
     print(f"[{timestamp}] ACTION: {action}")
     if details:
         print(f"  DETAILS: {details}")

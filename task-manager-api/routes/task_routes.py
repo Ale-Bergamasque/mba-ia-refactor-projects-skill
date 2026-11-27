@@ -4,80 +4,26 @@ from models.task import Task
 from models.user import User
 from models.category import Category
 from datetime import datetime
-import json, os, sys, time
+from controllers.task_controller import TaskController
+from utils.helpers import utcnow
 
 task_bp = Blueprint('tasks', __name__)
 
+
+def _is_integer(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 @task_bp.route('/tasks', methods=['GET'])
 def get_tasks():
-    try:
-        tasks = Task.query.all()
-        result = []
-        for t in tasks:
-            task_data = {}
-            task_data['id'] = t.id
-            task_data['title'] = t.title
-            task_data['description'] = t.description
-            task_data['status'] = t.status
-            task_data['priority'] = t.priority
-            task_data['user_id'] = t.user_id
-            task_data['category_id'] = t.category_id
-            task_data['created_at'] = str(t.created_at)
-            task_data['updated_at'] = str(t.updated_at)
-            task_data['due_date'] = str(t.due_date) if t.due_date else None
-            task_data['tags'] = t.tags.split(',') if t.tags else []
-
-            if t.due_date:
-                if t.due_date < datetime.utcnow():
-                    if t.status != 'done' and t.status != 'cancelled':
-                        task_data['overdue'] = True
-                    else:
-                        task_data['overdue'] = False
-                else:
-                    task_data['overdue'] = False
-            else:
-                task_data['overdue'] = False
-
-            if t.user_id:
-                user = User.query.get(t.user_id)
-                if user:
-                    task_data['user_name'] = user.name
-                else:
-                    task_data['user_name'] = None
-            else:
-                task_data['user_name'] = None
-
-            if t.category_id:
-                cat = Category.query.get(t.category_id)
-                if cat:
-                    task_data['category_name'] = cat.name
-                else:
-                    task_data['category_name'] = None
-            else:
-                task_data['category_name'] = None
-
-            result.append(task_data)
-
-        return jsonify(result), 200
-    except:
-        return jsonify({'error': 'Erro interno'}), 500
+    return jsonify(TaskController().list_tasks()), 200
 
 @task_bp.route('/tasks/<int:task_id>', methods=['GET'])
 def get_task(task_id):
-    task = Task.query.get(task_id)
+    task = db.session.get(Task, task_id)
     if task:
         data = task.to_dict()
-
-        if task.due_date:
-            if task.due_date < datetime.utcnow():
-                if task.status != 'done' and task.status != 'cancelled':
-                    data['overdue'] = True
-                else:
-                    data['overdue'] = False
-            else:
-                data['overdue'] = False
-        else:
-            data['overdue'] = False
+        data['overdue'] = task.is_overdue()
         return jsonify(data), 200
     else:
         return jsonify({'error': 'Task não encontrada'}), 404
@@ -86,11 +32,11 @@ def get_task(task_id):
 def create_task():
     data = request.get_json()
 
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({'error': 'Dados inválidos'}), 400
 
     title = data.get('title')
-    if not title:
+    if not isinstance(title, str) or not title:
         return jsonify({'error': 'Título é obrigatório'}), 400
 
     if len(title) < 3:
@@ -107,19 +53,24 @@ def create_task():
     due_date = data.get('due_date')
     tags = data.get('tags')
 
-    if status not in ['pending', 'in_progress', 'done', 'cancelled']:
+    if not isinstance(status, str) or status not in ['pending', 'in_progress', 'done', 'cancelled']:
         return jsonify({'error': 'Status inválido'}), 400
 
-    if priority < 1 or priority > 5:
+    if not _is_integer(priority) or priority < 1 or priority > 5:
         return jsonify({'error': 'Prioridade deve ser entre 1 e 5'}), 400
 
-    if user_id:
-        user = User.query.get(user_id)
+    if user_id is not None and not _is_integer(user_id):
+        return jsonify({'error': 'Usuário inválido'}), 400
+    if category_id is not None and not _is_integer(category_id):
+        return jsonify({'error': 'Categoria inválida'}), 400
+
+    if user_id is not None:
+        user = db.session.get(User, user_id)
         if not user:
             return jsonify({'error': 'Usuário não encontrado'}), 404
 
-    if category_id:
-        cat = Category.query.get(category_id)
+    if category_id is not None:
+        cat = db.session.get(Category, category_id)
         if not cat:
             return jsonify({'error': 'Categoria não encontrada'}), 404
 
@@ -132,16 +83,22 @@ def create_task():
     task.category_id = category_id
 
     if due_date:
+        if not isinstance(due_date, str):
+            return jsonify({'error': 'Formato de data inválido. Use YYYY-MM-DD'}), 400
         try:
             task.due_date = datetime.strptime(due_date, '%Y-%m-%d')
-        except:
+        except ValueError:
             return jsonify({'error': 'Formato de data inválido. Use YYYY-MM-DD'}), 400
 
     if tags:
         if type(tags) == list:
+            if not all(isinstance(tag, str) for tag in tags):
+                return jsonify({'error': 'Tags inválidas'}), 400
             task.tags = ','.join(tags)
-        else:
+        elif isinstance(tags, str):
             task.tags = tags
+        else:
+            return jsonify({'error': 'Tags inválidas'}), 400
 
     try:
         db.session.add(task)
@@ -155,15 +112,17 @@ def create_task():
 
 @task_bp.route('/tasks/<int:task_id>', methods=['PUT'])
 def update_task(task_id):
-    task = Task.query.get(task_id)
+    task = db.session.get(Task, task_id)
     if not task:
         return jsonify({'error': 'Task não encontrada'}), 404
 
     data = request.get_json()
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({'error': 'Dados inválidos'}), 400
 
     if 'title' in data:
+        if not isinstance(data['title'], str):
+            return jsonify({'error': 'Título inválido'}), 400
         if len(data['title']) < 3:
             return jsonify({'error': 'Título muito curto'}), 400
         if len(data['title']) > 200:
@@ -171,48 +130,60 @@ def update_task(task_id):
         task.title = data['title']
 
     if 'description' in data:
+        if data['description'] is not None and not isinstance(data['description'], str):
+            return jsonify({'error': 'Descrição inválida'}), 400
         task.description = data['description']
 
     if 'status' in data:
-        if data['status'] not in ['pending', 'in_progress', 'done', 'cancelled']:
+        if not isinstance(data['status'], str) or data['status'] not in ['pending', 'in_progress', 'done', 'cancelled']:
             return jsonify({'error': 'Status inválido'}), 400
         task.status = data['status']
 
     if 'priority' in data:
-        if data['priority'] < 1 or data['priority'] > 5:
+        if not _is_integer(data['priority']) or data['priority'] < 1 or data['priority'] > 5:
             return jsonify({'error': 'Prioridade deve ser entre 1 e 5'}), 400
         task.priority = data['priority']
 
     if 'user_id' in data:
+        if data['user_id'] is not None and not _is_integer(data['user_id']):
+            return jsonify({'error': 'Usuário inválido'}), 400
         if data['user_id']:
-            user = User.query.get(data['user_id'])
+            user = db.session.get(User, data['user_id'])
             if not user:
                 return jsonify({'error': 'Usuário não encontrado'}), 404
         task.user_id = data['user_id']
 
     if 'category_id' in data:
+        if data['category_id'] is not None and not _is_integer(data['category_id']):
+            return jsonify({'error': 'Categoria inválida'}), 400
         if data['category_id']:
-            cat = Category.query.get(data['category_id'])
+            cat = db.session.get(Category, data['category_id'])
             if not cat:
                 return jsonify({'error': 'Categoria não encontrada'}), 404
         task.category_id = data['category_id']
 
     if 'due_date' in data:
         if data['due_date']:
+            if not isinstance(data['due_date'], str):
+                return jsonify({'error': 'Formato de data inválido'}), 400
             try:
                 task.due_date = datetime.strptime(data['due_date'], '%Y-%m-%d')
-            except:
+            except ValueError:
                 return jsonify({'error': 'Formato de data inválido'}), 400
         else:
             task.due_date = None
 
     if 'tags' in data:
         if type(data['tags']) == list:
+            if not all(isinstance(tag, str) for tag in data['tags']):
+                return jsonify({'error': 'Tags inválidas'}), 400
             task.tags = ','.join(data['tags'])
-        else:
+        elif isinstance(data['tags'], str):
             task.tags = data['tags']
+        else:
+            return jsonify({'error': 'Tags inválidas'}), 400
 
-    task.updated_at = datetime.utcnow()
+    task.updated_at = utcnow()
 
     try:
         db.session.commit()
@@ -224,7 +195,7 @@ def update_task(task_id):
 
 @task_bp.route('/tasks/<int:task_id>', methods=['DELETE'])
 def delete_task(task_id):
-    task = Task.query.get(task_id)
+    task = db.session.get(Task, task_id)
     if not task:
         return jsonify({'error': 'Task não encontrada'}), 404
 
@@ -258,10 +229,20 @@ def search_tasks():
         tasks = tasks.filter(Task.status == status)
 
     if priority:
-        tasks = tasks.filter(Task.priority == int(priority))
+        try:
+            parsed_priority = int(priority)
+        except ValueError:
+            return jsonify({'error': 'Prioridade inválida'}), 400
+        if parsed_priority < 1 or parsed_priority > 5:
+            return jsonify({'error': 'Prioridade inválida'}), 400
+        tasks = tasks.filter(Task.priority == parsed_priority)
 
     if user_id:
-        tasks = tasks.filter(Task.user_id == int(user_id))
+        try:
+            parsed_user_id = int(user_id)
+        except ValueError:
+            return jsonify({'error': 'Usuário inválido'}), 400
+        tasks = tasks.filter(Task.user_id == parsed_user_id)
 
     results = tasks.all()
     output = []
@@ -281,10 +262,8 @@ def task_stats():
     all_tasks = Task.query.all()
     overdue_count = 0
     for t in all_tasks:
-        if t.due_date:
-            if t.due_date < datetime.utcnow():
-                if t.status != 'done' and t.status != 'cancelled':
-                    overdue_count = overdue_count + 1
+        if t.is_overdue():
+            overdue_count += 1
 
     stats = {
         'total': total,

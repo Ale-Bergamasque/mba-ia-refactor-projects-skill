@@ -3,13 +3,14 @@ from database import db
 from models.user import User
 from models.task import Task
 from datetime import datetime
-import hashlib, json, re
+import re
+from sqlalchemy.orm import selectinload
 
 user_bp = Blueprint('users', __name__)
 
 @user_bp.route('/users', methods=['GET'])
 def get_users():
-    users = User.query.all()
+    users = User.query.options(selectinload(User.tasks)).all()
     result = []
     for u in users:
         user_data = {
@@ -26,7 +27,7 @@ def get_users():
 
 @user_bp.route('/users/<int:user_id>', methods=['GET'])
 def get_user(user_id):
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'Usuário não encontrado'}), 404
 
@@ -43,7 +44,7 @@ def get_user(user_id):
 def create_user():
     data = request.get_json()
 
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({'error': 'Dados inválidos'}), 400
 
     name = data.get('name')
@@ -91,12 +92,12 @@ def create_user():
 
 @user_bp.route('/users/<int:user_id>', methods=['PUT'])
 def update_user(user_id):
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'Usuário não encontrado'}), 404
 
     data = request.get_json()
-    if not data:
+    if not isinstance(data, dict) or not data:
         return jsonify({'error': 'Dados inválidos'}), 400
 
     if 'name' in data:
@@ -133,7 +134,7 @@ def update_user(user_id):
 
 @user_bp.route('/users/<int:user_id>', methods=['DELETE'])
 def delete_user(user_id):
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'Usuário não encontrado'}), 404
 
@@ -152,7 +153,7 @@ def delete_user(user_id):
 
 @user_bp.route('/users/<int:user_id>/tasks', methods=['GET'])
 def get_user_tasks(user_id):
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'Usuário não encontrado'}), 404
 
@@ -168,16 +169,7 @@ def get_user_tasks(user_id):
         task_data['created_at'] = str(t.created_at)
         task_data['due_date'] = str(t.due_date) if t.due_date else None
 
-        if t.due_date:
-            if t.due_date < datetime.utcnow():
-                if t.status != 'done' and t.status != 'cancelled':
-                    task_data['overdue'] = True
-                else:
-                    task_data['overdue'] = False
-            else:
-                task_data['overdue'] = False
-        else:
-            task_data['overdue'] = False
+        task_data['overdue'] = t.is_overdue()
         result.append(task_data)
 
     return jsonify(result), 200
@@ -198,11 +190,15 @@ def login():
     if not user:
         return jsonify({'error': 'Credenciais inválidas'}), 401
 
+    previous_hash = user.password
     if not user.check_password(password):
         return jsonify({'error': 'Credenciais inválidas'}), 401
 
     if not user.active:
         return jsonify({'error': 'Usuário inativo'}), 403
+
+    if user.password != previous_hash:
+        db.session.commit()
 
     return jsonify({
         'message': 'Login realizado com sucesso',
